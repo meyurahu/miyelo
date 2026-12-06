@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "293278661481",
+    "project_id": "miyelo-e9de2",
+    "storage_bucket": "miyelo-e9de2.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:293278661481:android:502a5c8a27d7fae46e1bf8",
+        "android_client_info": {
+          "package_name": "com.example.miyelo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB7TaQ9DuvedcxCW0z1kGJe_VwHf5C4sS0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
