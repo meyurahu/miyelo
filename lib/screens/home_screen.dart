@@ -6,6 +6,7 @@ import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
+import 'add_cat_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -227,6 +228,20 @@ class _HomeScreenState extends State<HomeScreen> {
                 onPressed: () => _authService.signOut(),
               ),
             ],
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            backgroundColor: AppTheme.deepPlum,
+            foregroundColor: Colors.white,
+            icon: const Icon(Icons.add),
+            label: const Text('İlan Ekle'),
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const AddCatScreen(),
+                ),
+              );
+            },
           ),
           body: Column(
             children: [

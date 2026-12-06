@@ -248,40 +248,30 @@ class _AuthScreenState extends State<AuthScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 Center(
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(24),
                     child: Image.asset(
-                      'assets/images/app_icon.png',
-                      width: 104,
-                      height: 104,
-                      fit: BoxFit.cover,
+                      'assets/images/miyelo_hero.png',
+                      width: 220,
+                      height: 185,
+                      fit: BoxFit.contain,
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Miyelo',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.deepPlum,
+                if (!_isLogin) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Yeni bir dost sahiplen veya yuva bulmasına yardım et',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _isLogin
-                      ? 'Sıcak bir yuva arayan patilerle buluş'
-                      : 'Yeni bir dost sahiplen veya yuva bulmasına yardım et',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.deepPlum.withValues(alpha: 0.7),
-                  ),
-                ),
-                const SizedBox(height: 20),
+                ],
+                const SizedBox(height: 18),
                 SegmentedButton<bool>(
                   segments: const [
                     ButtonSegment<bool>(
