@@ -9,74 +9,112 @@ class AuthService {
 
   User? get currentUser => _auth.currentUser;
 
-  Stream<User?> get authStateChanges => _auth.authStateChanges();
+  Stream<User?> authStateChanges() => _auth.authStateChanges();
 
-  Future<UserModel?> getCurrentUserProfile() async {
-    final user = _auth.currentUser;
-    if (user == null) return null;
+  CollectionReference get _usersRef => _firestore.collection('users');
 
-    final doc = await _firestore.collection('users').doc(user.uid).get();
-    if (!doc.exists) return null;
-    return UserModel.fromFirestore(doc);
-  }
-
-  Stream<UserModel?> streamCurrentUserProfile() {
-    final user = _auth.currentUser;
-    if (user == null) return const Stream.empty();
-
-    return _firestore
-        .collection('users')
-        .doc(user.uid)
-        .snapshots()
-        .map((doc) => doc.exists ? UserModel.fromFirestore(doc) : null);
-  }
-
-  Future<UserModel> signUp({
-    required String fullName,
-    required String email,
-    required String password,
-    String countryCode = '+90',
-    required String phone,
-    required String city,
-    required String district,
-    String role = 'both',
-    String homeType = 'Daire',
+  Future<void> ensureUserDocument(
+    User user, {
+    String? fullName,
+    String? countryCode,
   }) async {
-    final credential = await _auth.createUserWithEmailAndPassword(
-      email: email.trim(),
-      password: password,
-    );
-
-    final uid = credential.user!.uid;
-    final newUser = UserModel(
-      uid: uid,
-      fullName: fullName.trim(),
-      email: email.trim(),
-      countryCode: countryCode.trim(),
-      phone: phone.trim(),
-      city: city.trim(),
-      district: district.trim(),
-      role: role,
-      homeType: homeType,
-      createdAt: DateTime.now(),
-    );
-
-    await _firestore.collection('users').doc(uid).set(newUser.toMap());
-    return newUser;
+    final docRef = _usersRef.doc(user.uid);
+    final snap = await docRef.get();
+    if (!snap.exists) {
+      final newUser = UserModel(
+        uid: user.uid,
+        fullName: (fullName ?? user.displayName ?? '').trim(),
+        email: user.email ?? '',
+        photoUrl: user.photoURL ?? '',
+        createdAt: DateTime.now(),
+      );
+      final map = newUser.toMap();
+      if (countryCode != null && countryCode.trim().isNotEmpty) {
+        map['countryCode'] = countryCode.trim();
+      }
+      await docRef.set(map);
+    } else if (countryCode != null && countryCode.trim().isNotEmpty) {
+      await docRef.set(
+        {'countryCode': countryCode.trim()},
+        SetOptions(merge: true),
+      );
+    }
   }
 
   Future<UserCredential> signIn({
     required String email,
     required String password,
-  }) {
-    return _auth.signInWithEmailAndPassword(
+  }) async {
+    final credential = await _auth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password,
     );
+    if (credential.user != null) {
+      await ensureUserDocument(credential.user!);
+    }
+    return credential;
+  }
+
+  Future<UserCredential> signUp({
+    required String fullName,
+    required String email,
+    required String password,
+    String? countryCode,
+  }) async {
+    final credential = await _auth.createUserWithEmailAndPassword(
+      email: email.trim(),
+      password: password,
+    );
+    final user = credential.user;
+    if (user != null) {
+      final trimmedName = fullName.trim();
+      if (trimmedName.isNotEmpty) {
+        await user.updateDisplayName(trimmedName);
+      }
+      await ensureUserDocument(
+        user,
+        fullName: trimmedName,
+        countryCode: countryCode,
+      );
+    }
+    return credential;
   }
 
   Future<void> sendPasswordResetEmail(String email) {
     return _auth.sendPasswordResetEmail(email: email.trim());
+  }
+
+  Stream<UserModel?> streamCurrentUserProfile() {
+    final user = _auth.currentUser;
+    if (user == null) return Stream.value(null);
+    return _usersRef.doc(user.uid).snapshots().map((doc) {
+      if (!doc.exists) return null;
+      return UserModel.fromFirestore(doc);
+    });
+  }
+
+  Future<UserModel?> getCurrentUserProfile() async {
+    final user = _auth.currentUser;
+    if (user == null) return null;
+    final doc = await _usersRef.doc(user.uid).get();
+    if (!doc.exists) return null;
+    return UserModel.fromFirestore(doc);
+  }
+
+  Future<UserModel?> getUserProfileById(String uid) async {
+    if (uid.trim().isEmpty) return null;
+    final doc = await _usersRef.doc(uid).get();
+    if (!doc.exists) return null;
+    return UserModel.fromFirestore(doc);
+  }
+
+  Future<void> updateProfilePhoto(String photoPath) async {
+    final user = _auth.currentUser;
+    if (user == null) return;
+    await _usersRef.doc(user.uid).set(
+      {'photoUrl': photoPath.trim()},
+      SetOptions(merge: true),
+    );
   }
 
   Future<int> saveLivingConditionsQuiz({
@@ -84,27 +122,30 @@ class AuthService {
     required bool hasOtherPets,
     required bool hasDedicatedBudget,
     required bool staysAloneLongHours,
+    String homeType = 'Daire',
   }) async {
     final user = _auth.currentUser;
     if (user == null) return 0;
 
-    int score = 40; // Temel profil puanı
+    int score = 45;
     if (hasBalconyNet) score += 25;
     if (hasDedicatedBudget) score += 20;
     if (!staysAloneLongHours) score += 10;
-    if (!hasOtherPets) score += 5;
+    if (score > 100) score = 100;
 
-    await _firestore.collection('users').doc(user.uid).update({
-      'hasBalconyNet': hasBalconyNet,
-      'hasOtherPets': hasOtherPets,
-      'livingQuizCompleted': true,
-      'livingScore': score,
-    });
+    await _usersRef.doc(user.uid).set(
+      {
+        'homeType': homeType,
+        'hasBalconyNet': hasBalconyNet,
+        'hasOtherPets': hasOtherPets,
+        'livingQuizCompleted': true,
+        'livingScore': score,
+      },
+      SetOptions(merge: true),
+    );
 
     return score;
   }
 
-  Future<void> signOut() {
-    return _auth.signOut();
-  }
+  Future<void> signOut() => _auth.signOut();
 }

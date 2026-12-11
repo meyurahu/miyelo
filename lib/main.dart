@@ -28,7 +28,7 @@ class MiyeloApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: StreamBuilder<User?>(
-        stream: authService.authStateChanges,
+        stream: authService.authStateChanges(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Scaffold(
@@ -40,7 +40,8 @@ class MiyeloApp extends StatelessWidget {
             return const HomeScreen();
           }
 
-          return const AuthScreen();
+          // ignore: prefer_const_constructors
+          return AuthScreen();
         },
       ),
     );

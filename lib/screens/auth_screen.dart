@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
@@ -11,544 +12,239 @@ class AuthScreen extends StatefulWidget {
 }
 
 class _AuthScreenState extends State<AuthScreen> {
-  final _authService = AuthService();
-  final _formKey = GlobalKey<FormState>();
+  final AuthService _authService = AuthService();
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
-  bool _isLogin = true;
-  bool _isLoading = false;
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+
+  bool _isLoginMode = true;
+  bool _isSubmitting = false;
   bool _obscurePassword = true;
-  String? _errorMessage;
-
-  final _fullNameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _phoneController = TextEditingController();
-
-  static const _countryCodes = [
-    {'code': '+90', 'label': '🇹🇷 +90'},
-    {'code': '+994', 'label': '🇦🇿 +994'},
-    {'code': '+49', 'label': '🇩🇪 +49'},
-    {'code': '+44', 'label': '🇬🇧 +44'},
-    {'code': '+1', 'label': '🇺🇸 +1'},
-    {'code': '+31', 'label': '🇳🇱 +31'},
-    {'code': '+33', 'label': '🇫🇷 +33'},
-  ];
-
-  static const _cityDistricts = {
-    'İstanbul': [
-      'Kadıköy',
-      'Üsküdar',
-      'Beşiktaş',
-      'Beyoğlu',
-      'Ataşehir',
-      'Maltepe',
-      'Kartal',
-      'Pendik',
-      'Sancaktepe',
-      'Ümraniye',
-      'Şişli',
-      'Bakırköy',
-    ],
-    'Ankara': [
-      'Çankaya',
-      'Yenimahalle',
-      'Keçiören',
-      'Etimesgut',
-      'Mamak',
-      'Gölbaşı',
-    ],
-    'İzmir': [
-      'Karşıyaka',
-      'Bornova',
-      'Konak',
-      'Buca',
-      'Alsancak',
-      'Urla',
-    ],
-    'Bursa': [
-      'Nilüfer',
-      'Osmangazi',
-      'Yıldırım',
-      'Mudanya',
-    ],
-    'Trabzon': [
-      'Ortahisar',
-      'Akçaabat',
-      'Yomra',
-      'Of',
-    ],
-    'Kocaeli': [
-      'İzmit',
-      'Gebze',
-      'Darıca',
-      'Kartepe',
-    ],
-    'Balıkesir': [
-      'Altıeylül',
-      'Karesi',
-      'Bandırma',
-      'Edremit',
-      'Marmara',
-    ],
-  };
-
-  static const _homeTypes = [
-    'Daire',
-    'Site İçi Daire',
-    'Dubleks / Çatı Katı',
-    'Müstakil Ev',
-    'Bahçeli Ev',
-    'Rezidans',
-    'Öğrenci / Paylaşımlı Ev',
-  ];
-
   String _selectedCountryCode = '+90';
-  String _selectedCity = 'İstanbul';
-  String _selectedDistrict = 'Kadıköy';
-  String _selectedRole = 'both';
-  String _selectedHomeType = 'Daire';
 
   @override
   void dispose() {
-    _fullNameController.dispose();
+    _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
-    _phoneController.dispose();
     super.dispose();
   }
 
-  Future<void> _showForgotPasswordDialog() async {
-    final resetEmailController = TextEditingController(
-      text: _emailController.text.trim(),
-    );
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Şifremi Unuttum'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'E-posta adresini gir; şifreni yenileyebilmen için sıfırlama bağlantısı/kodu gönderelim.',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: resetEmailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'E-posta Adresi',
-                  prefixIcon: Icon(Icons.email_outlined),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Vazgeç'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(110, 42),
-              ),
-              child: const Text('Gönder'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (confirmed != true) return;
-
-    final targetEmail = resetEmailController.text.trim();
-    if (targetEmail.isEmpty || !targetEmail.contains('@')) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Lütfen geçerli bir e-posta adresi girin.')),
-      );
-      return;
-    }
-
-    try {
-      await _authService.sendPasswordResetEmail(targetEmail);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '$targetEmail adresine şifre sıfırlama maili gönderildi. Gelen kutunu ve spam klasörünü kontrol et.',
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Mail gönderilemedi: $e')),
-      );
-    }
-  }
-
   Future<void> _submit() async {
-    setState(() {
-      _errorMessage = null;
-    });
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    if (!_formKey.currentState!.validate()) return;
-
-    setState(() {
-      _isLoading = true;
-    });
-
+    setState(() => _isSubmitting = true);
     try {
-      if (_isLogin) {
+      if (_isLoginMode) {
         await _authService.signIn(
           email: _emailController.text,
           password: _passwordController.text,
         );
       } else {
         await _authService.signUp(
-          fullName: _fullNameController.text,
+          fullName: _nameController.text,
           email: _emailController.text,
           password: _passwordController.text,
           countryCode: _selectedCountryCode,
-          phone: _phoneController.text,
-          city: _selectedCity,
-          district: _selectedDistrict,
-          role: _selectedRole,
-          homeType: _selectedHomeType,
         );
       }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Kimlik doğrulama hatası.')),
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _errorMessage = 'İşlem sırasında bir hata oluştu: $e';
-      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('İşlem başarısız: $e')),
+      );
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isSubmitting = false);
       }
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    final email = _emailController.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Şifre sıfırlama için önce geçerli bir e-posta gir.'),
+        ),
+      );
+      return;
+    }
+
+    try {
+      await _authService.sendPasswordResetEmail(email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Şifre sıfırlama bağlantısı e-postana gönderildi.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Bağlantı gönderilemedi: $e')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final districts = _cityDistricts[_selectedCity] ?? const <String>[];
-
     return Scaffold(
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 8),
-                Center(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(24),
-                    child: Image.asset(
-                      'assets/images/miyelo_hero.png',
-                      width: 220,
-                      height: 185,
-                      fit: BoxFit.contain,
-                    ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Icon(
+                    Icons.pets,
+                    size: 56,
+                    color: AppTheme.deepPlum,
                   ),
-                ),
-                if (!_isLogin) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    'Yeni bir dost sahiplen veya yuva bulmasına yardım et',
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Miyelo',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 30,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.deepPlum,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    _isLoginMode
+                        ? 'Kediler ve pati dostlarıyla buluşmak için giriş yap'
+                        : 'Yeni hesap oluştur ve sahiplendirme / akışa katıl',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
                       color: AppTheme.deepPlum.withValues(alpha: 0.75),
                     ),
                   ),
-                ],
-                const SizedBox(height: 18),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment<bool>(
-                      value: true,
-                      label: Text('Giriş Yap'),
+                  const SizedBox(height: 24),
+                  if (!_isLoginMode) ...[
+                    TextFormField(
+                      controller: _nameController,
+                      decoration: const InputDecoration(
+                        labelText: 'Ad Soyad',
+                        prefixIcon: Icon(Icons.person_outline),
+                      ),
+                      validator: (value) {
+                        if (!_isLoginMode &&
+                            (value == null || value.trim().isEmpty)) {
+                          return 'Lütfen adını gir.';
+                        }
+                        return null;
+                      },
                     ),
-                    ButtonSegment<bool>(
-                      value: false,
-                      label: Text('Kayıt Ol'),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      initialValue: _selectedCountryCode,
+                      decoration: const InputDecoration(
+                        labelText: 'Bölge Kodu',
+                        prefixIcon: Icon(Icons.public),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: '+90', child: Text('Türkiye (+90)')),
+                        DropdownMenuItem(value: '+49', child: Text('Almanya (+49)')),
+                        DropdownMenuItem(value: '+44', child: Text('Birleşik Krallık (+44)')),
+                        DropdownMenuItem(value: '+1', child: Text('ABD / Kanada (+1)')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() => _selectedCountryCode = val);
+                        }
+                      },
                     ),
+                    const SizedBox(height: 14),
                   ],
-                  selected: {_isLogin},
-                  onSelectionChanged: (selection) {
-                    setState(() {
-                      _isLogin = selection.first;
-                      _errorMessage = null;
-                    });
-                  },
-                ),
-                const SizedBox(height: 20),
-                if (!_isLogin) ...[
                   TextFormField(
-                    controller: _fullNameController,
-                    textInputAction: TextInputAction.next,
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
-                      labelText: 'Ad Soyad',
-                      prefixIcon: Icon(Icons.person_outline),
+                      labelText: 'E-posta',
+                      prefixIcon: Icon(Icons.email_outlined),
                     ),
                     validator: (value) {
-                      if (_isLogin) return null;
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Lütfen adınızı ve soyadınızı girin';
+                      if (value == null || !value.contains('@')) {
+                        return 'Geçerli bir e-posta adresi gir.';
                       }
                       return null;
                     },
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 124,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _selectedCountryCode,
-                          decoration: const InputDecoration(
-                            labelText: 'Kod',
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 14,
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Şifre',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                        ),
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
+                      ),
+                    ),
+                    validator: (value) {
+                      if (value == null || value.length < 6) {
+                        return 'Şifre en az 6 karakter olmalı.';
+                      }
+                      return null;
+                    },
+                  ),
+                  if (_isLoginMode) ...[
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _isSubmitting ? null : _resetPassword,
+                        child: const Text('Şifremi Unuttum'),
+                      ),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 18),
+                  ],
+                  ElevatedButton(
+                    onPressed: _isSubmitting ? null : _submit,
+                    child: _isSubmitting
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
                             ),
-                          ),
-                          items: _countryCodes
-                              .map(
-                                (item) => DropdownMenuItem<String>(
-                                  value: item['code'],
-                                  child: Text(item['label']!),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _selectedCountryCode = value);
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _phoneController,
-                          keyboardType: TextInputType.phone,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Telefon Numarası',
-                            hintText: '5XX XXX XX XX',
-                            prefixIcon: Icon(Icons.phone_outlined),
-                          ),
-                          validator: (value) {
-                            if (_isLogin) return null;
-                            if (value == null || value.trim().length < 7) {
-                              return 'Geçerli bir telefon numarası girin';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                    ],
+                          )
+                        : Text(_isLoginMode ? 'Giriş Yap' : 'Kayıt Ol'),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _selectedCity,
-                          decoration: const InputDecoration(
-                            labelText: 'Şehir',
-                            prefixIcon: Icon(Icons.location_city_outlined),
-                          ),
-                          items: _cityDistricts.keys
-                              .map(
-                                (city) => DropdownMenuItem<String>(
-                                  value: city,
-                                  child: Text(city),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() {
-                                _selectedCity = value;
-                                _selectedDistrict =
-                                    _cityDistricts[value]!.first;
-                              });
-                            }
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: districts.contains(_selectedDistrict)
-                              ? _selectedDistrict
-                              : districts.first,
-                          decoration: const InputDecoration(
-                            labelText: 'İlçe',
-                            prefixIcon: Icon(Icons.place_outlined),
-                          ),
-                          items: districts
-                              .map(
-                                (district) => DropdownMenuItem<String>(
-                                  value: district,
-                                  child: Text(district),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (value) {
-                            if (value != null) {
-                              setState(() => _selectedDistrict = value);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedRole,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Kullanım Amacı',
-                      prefixIcon: Icon(Icons.pets_outlined),
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'both',
-                        child: Text('Hem Sahiplenmek Hem Sahiplendirmek'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'adopter',
-                        child: Text('Sadece Kedi Sahiplenmek İstiyorum'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'owner_or_shelter',
-                        child: Text('İlan / Bakım / Barınak'),
-                      ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _selectedRole = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedHomeType,
-                    decoration: const InputDecoration(
-                      labelText: 'Ev Tipi',
-                      prefixIcon: Icon(Icons.home_outlined),
-                    ),
-                    items: _homeTypes
-                        .map(
-                          (type) => DropdownMenuItem<String>(
-                            value: type,
-                            child: Text(type),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setState(() => _selectedHomeType = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                TextFormField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'E-posta Adresi',
-                    prefixIcon: Icon(Icons.email_outlined),
-                  ),
-                  validator: (value) {
-                    if (value == null || !value.contains('@')) {
-                      return 'Geçerli bir e-posta adresi girin';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _passwordController,
-                  obscureText: _obscurePassword,
-                  textInputAction: TextInputAction.done,
-                  onFieldSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    labelText: 'Şifre',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                      ),
-                      onPressed: () {
-                        setState(() => _obscurePassword = !_obscurePassword);
-                      },
-                    ),
-                  ),
-                  validator: (value) {
-                    if (value == null || value.length < 6) {
-                      return 'Şifre en az 6 karakter olmalı';
-                    }
-                    return null;
-                  },
-                ),
-                if (_isLogin)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton(
-                      onPressed: _isLoading ? null : _showForgotPasswordDialog,
-                      child: const Text('Şifremi Unuttum'),
-                    ),
-                  ),
-                if (_errorMessage != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.red.withValues(alpha: 0.3),
-                      ),
-                    ),
+                  TextButton(
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => setState(() => _isLoginMode = !_isLoginMode),
                     child: Text(
-                      _errorMessage!,
-                      style: const TextStyle(color: Colors.redAccent),
+                      _isLoginMode
+                          ? 'Hesabın yok mu? Kayıt ol'
+                          : 'Zaten hesabın var mı? Giriş yap',
                     ),
                   ),
                 ],
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: _isLoading ? null : _submit,
-                  child: _isLoading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(_isLogin ? 'Giriş Yap' : 'Hesap Oluştur'),
-                ),
-              ],
+              ),
             ),
           ),
         ),

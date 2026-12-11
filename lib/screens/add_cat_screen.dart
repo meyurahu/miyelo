@@ -100,6 +100,14 @@ class _AddCatScreenState extends State<AddCatScreen> {
     }
   }
 
+  void _makeCoverPhoto(int index) {
+    if (index <= 0 || index >= _selectedPhotos.length) return;
+    setState(() {
+      final chosen = _selectedPhotos.removeAt(index);
+      _selectedPhotos.insert(0, chosen);
+    });
+  }
+
   Future<void> _saveCatListing() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -173,7 +181,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'Fotoğraflar (En fazla 5)',
+                  'Fotoğraflar (En fazla 5 • İlk fotoğraf kapaktır)',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     color: AppTheme.deepPlum,
@@ -181,7 +189,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                 ),
                 const SizedBox(height: 8),
                 SizedBox(
-                  height: 104,
+                  height: 116,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     children: [
@@ -189,8 +197,8 @@ class _AddCatScreenState extends State<AddCatScreen> {
                         onTap: _isSaving ? null : _pickPhotos,
                         borderRadius: BorderRadius.circular(14),
                         child: Container(
-                          width: 100,
-                          height: 100,
+                          width: 104,
+                          height: 112,
                           decoration: BoxDecoration(
                             color: AppTheme.pastelPink.withValues(alpha: 0.2),
                             borderRadius: BorderRadius.circular(14),
@@ -222,45 +230,81 @@ class _AddCatScreenState extends State<AddCatScreen> {
                       const SizedBox(width: 10),
                       ...List.generate(_selectedPhotos.length, (index) {
                         final photo = _selectedPhotos[index];
+                        final isCover = index == 0;
                         return Padding(
                           padding: const EdgeInsets.only(right: 10),
-                          child: Stack(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: Image.file(
-                                  File(photo.path),
-                                  width: 100,
-                                  height: 100,
-                                  fit: BoxFit.cover,
+                          child: SizedBox(
+                            width: 104,
+                            height: 112,
+                            child: Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Image.file(
+                                    File(photo.path),
+                                    width: 104,
+                                    height: 112,
+                                    fit: BoxFit.cover,
+                                  ),
                                 ),
-                              ),
-                              Positioned(
-                                top: 4,
-                                right: 4,
-                                child: GestureDetector(
-                                  onTap: _isSaving
-                                      ? null
-                                      : () {
-                                          setState(() {
-                                            _selectedPhotos.removeAt(index);
-                                          });
-                                        },
-                                  child: Container(
-                                    decoration: const BoxDecoration(
-                                      color: Colors.black54,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    padding: const EdgeInsets.all(2),
-                                    child: const Icon(
-                                      Icons.close,
-                                      size: 16,
-                                      color: Colors.white,
+                                Positioned(
+                                  top: 6,
+                                  left: 6,
+                                  child: GestureDetector(
+                                    onTap: _isSaving || isCover
+                                        ? null
+                                        : () => _makeCoverPhoto(index),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isCover
+                                            ? AppTheme.deepPlum
+                                            : Colors.black.withValues(
+                                                alpha: 0.65,
+                                              ),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        isCover ? 'Kapak' : 'Kapak Yap',
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: GestureDetector(
+                                    onTap: _isSaving
+                                        ? null
+                                        : () {
+                                            setState(() {
+                                              _selectedPhotos.removeAt(index);
+                                            });
+                                          },
+                                    child: Container(
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      padding: const EdgeInsets.all(2),
+                                      child: const Icon(
+                                        Icons.close,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         );
                       }),

@@ -1,0 +1,333 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+
+import '../models/adoption_request_model.dart';
+import '../services/firestore_service.dart';
+import '../theme/app_theme.dart';
+import 'adoption_chat_screen.dart';
+
+class AdoptionRequestsScreen extends StatefulWidget {
+  final int initialTabIndex;
+
+  const AdoptionRequestsScreen({
+    super.key,
+    this.initialTabIndex = 0,
+  });
+
+  @override
+  State<AdoptionRequestsScreen> createState() => _AdoptionRequestsScreenState();
+}
+
+class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
+  final FirestoreService _firestoreService = FirestoreService();
+  final Set<String> _processingIds = <String>{};
+
+  late final String _userId;
+  late final Stream<List<AdoptionRequestModel>> _incomingStream;
+  late final Stream<List<AdoptionRequestModel>> _myRequestsStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _userId = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (_userId.isNotEmpty) {
+      _incomingStream = _firestoreService.getIncomingRequestsForOwner(_userId);
+      _myRequestsStream = _firestoreService.getMyAdoptionRequests(_userId);
+    } else {
+      _incomingStream = const Stream.empty();
+      _myRequestsStream = const Stream.empty();
+    }
+  }
+
+  String _statusLabel(String status) {
+    switch (status) {
+      case 'approved':
+        return 'Onaylandı';
+      case 'rejected':
+        return 'Reddedildi';
+      case 'pending':
+      default:
+        return 'Bekliyor';
+    }
+  }
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'approved':
+        return Colors.green.shade700;
+      case 'rejected':
+        return Colors.redAccent;
+      case 'pending':
+      default:
+        return AppTheme.deepPlum;
+    }
+  }
+
+  Future<void> _handleApprove(AdoptionRequestModel request) async {
+    if (_processingIds.contains(request.id)) return;
+    setState(() => _processingIds.add(request.id));
+    try {
+      await _firestoreService.approveAdoptionRequest(request);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${request.catName} için ${request.adopterName} onaylandı!',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _processingIds.remove(request.id));
+      }
+    }
+  }
+
+  Future<void> _handleReject(AdoptionRequestModel request) async {
+    if (_processingIds.contains(request.id)) return;
+    setState(() => _processingIds.add(request.id));
+    try {
+      await _firestoreService.rejectAdoptionRequest(request);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${request.adopterName} başvurusu reddedildi.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _processingIds.remove(request.id));
+      }
+    }
+  }
+
+  Widget _buildRequestCard({
+    required AdoptionRequestModel req,
+    required bool isIncoming,
+  }) {
+    final isBusy = _processingIds.contains(req.id);
+    final chatId = _firestoreService.buildAdoptionChatId(
+      catId: req.catId,
+      adopterId: req.adopterId,
+    );
+    final otherUserId = isIncoming ? req.adopterId : req.ownerId;
+    final otherUserName = isIncoming ? req.adopterName : 'İlan Sahibi';
+
+    return Card(
+      color: Colors.white,
+      elevation: 1,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
+                  child: const Icon(Icons.pets, color: AppTheme.deepPlum),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        req.catName.isEmpty ? 'Kedi İlanı' : req.catName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15.5,
+                          color: AppTheme.deepPlum,
+                        ),
+                      ),
+                      Text(
+                        isIncoming
+                            ? 'Başvuran: ${req.adopterName}'
+                            : 'Durum: ${_statusLabel(req.status)}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _statusColor(req.status).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    _statusLabel(req.status),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _statusColor(req.status),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (req.message.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                req.message.trim(),
+                style: const TextStyle(fontSize: 14, height: 1.35),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: otherUserId.isEmpty
+                      ? null
+                      : () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AdoptionChatScreen(
+                                chatId: chatId,
+                                otherUserId: otherUserId,
+                                otherUserName: otherUserName,
+                                catName: req.catName,
+                                requestId: req.id,
+                                catId: req.catId,
+                                catPhotoUrl: req.catPhotoUrl,
+                                ownerId: req.ownerId,
+                                adopterId: req.adopterId,
+                                adopterName: req.adopterName,
+                              ),
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.chat_bubble_outline, size: 17),
+                  label: const Text('Sohbet'),
+                ),
+                if (isIncoming && req.status == 'pending') ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: isBusy ? null : () => _handleReject(req),
+                      child: const Text('Reddet'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: isBusy ? null : () => _handleApprove(req),
+                      child: isBusy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Onayla'),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabBody({
+    required Stream<List<AdoptionRequestModel>> stream,
+    required bool isIncoming,
+    required String emptyText,
+  }) {
+    return Container(
+      color: AppTheme.creamBackground,
+      child: StreamBuilder<List<AdoptionRequestModel>>(
+        stream: stream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  'Veriler yüklenirken hata oluştu:\n${snapshot.error}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.redAccent),
+                ),
+              ),
+            );
+          }
+          if (snapshot.connectionState == ConnectionState.waiting &&
+              !snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final items = snapshot.data ?? const [];
+          if (items.isEmpty) {
+            return Center(
+              child: Text(
+                emptyText,
+                style: TextStyle(
+                  color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                ),
+              ),
+            );
+          }
+          return ListView.separated(
+            padding: const EdgeInsets.all(16),
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) => _buildRequestCard(
+              req: items[index],
+              isIncoming: isIncoming,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      initialIndex: widget.initialTabIndex.clamp(0, 1),
+      child: Scaffold(
+        backgroundColor: AppTheme.creamBackground,
+        appBar: AppBar(
+          backgroundColor: AppTheme.creamBackground,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Sahiplenme Başvuruları'),
+          bottom: const TabBar(
+            labelColor: AppTheme.deepPlum,
+            indicatorColor: AppTheme.deepPlum,
+            tabs: [
+              Tab(text: 'Gelen Başvurular'),
+              Tab(text: 'Başvurularım'),
+            ],
+          ),
+        ),
+        body: _userId.isEmpty
+            ? const Center(
+                child: Text('Başvuruları görmek için giriş yapmalısın.'),
+              )
+            : TabBarView(
+                children: [
+                  _buildTabBody(
+                    stream: _incomingStream,
+                    isIncoming: true,
+                    emptyText: 'İlanlarına henüz başvuru gelmedi.',
+                  ),
+                  _buildTabBody(
+                    stream: _myRequestsStream,
+                    isIncoming: false,
+                    emptyText: 'Henüz bir sahiplenme başvurusu göndermedin.',
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+}
