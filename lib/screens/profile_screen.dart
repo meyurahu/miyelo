@@ -1,15 +1,23 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../models/cat_model.dart';
 import '../models/post_model.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
-import 'user_profile_screen.dart';
+import '../utils/user_profile_navigation.dart';
+import 'adoption_requests_screen.dart';
+import 'cat_detail_screen.dart';
+import 'direct_chat_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final UserModel? profile;
@@ -32,15 +40,857 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final ImagePicker _picker = ImagePicker();
 
   bool _isUpdatingPhoto = false;
+  String? _overrideUsername;
+  int _selectedTabIndex = 0; // 0: Gönderilerim, 1: İlanlarım
 
   String get _currentUserId => _authService.currentUser?.uid ?? '';
 
-  String get _currentAuthorName {
-    final fromProfile = widget.profile?.fullName.trim() ?? '';
+  String get _currentUsername {
+    final overridden = (_overrideUsername ?? '').trim();
+    if (overridden.isNotEmpty) {
+      return UserModel.normalizeUsername(overridden, fallbackUid: _currentUserId);
+    }
+    final fromProfile = widget.profile?.effectiveUsername.trim() ?? '';
     if (fromProfile.isNotEmpty) return fromProfile;
-    final email = _authService.currentUser?.email ?? '';
-    if (email.contains('@')) return email.split('@').first;
-    return 'Miyelo Üyesi';
+    return UserModel.normalizeUsername(
+      _authService.currentUser?.displayName,
+      fallbackEmail: _authService.currentUser?.email,
+      fallbackUid: _currentUserId,
+    );
+  }
+
+  String get _currentAuthorName => _currentUsername;
+
+  DateTime _parseDateTime(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) {
+      return DateTime.tryParse(value) ?? DateTime.now();
+    }
+    return DateTime.now();
+  }
+
+  List<String> _extractPhotoUrls(Map<String, dynamic> data) {
+    final urls = <String>[];
+
+    void addFromDynamic(dynamic raw) {
+      if (raw is List) {
+        for (final item in raw) {
+          if (item == null) continue;
+          final s = item.toString().trim();
+          if (s.isNotEmpty && !urls.contains(s)) {
+            urls.add(s);
+          }
+        }
+      } else if (raw != null) {
+        final s = raw.toString().trim();
+        if (s.isNotEmpty && !urls.contains(s)) {
+          urls.add(s);
+        }
+      }
+    }
+
+    addFromDynamic(data['photoUrls']);
+    addFromDynamic(data['photos']);
+    addFromDynamic(data['images']);
+    addFromDynamic(data['photoUrl']);
+    addFromDynamic(data['imageUrl']);
+    addFromDynamic(data['coverUrl']);
+
+    return urls;
+  }
+
+  Uint8List? _tryDecodeBase64Image(String value) {
+    try {
+      final clean = value.contains(',') ? value.split(',').last.trim() : value.trim();
+      if (clean.length < 40) return null;
+      return base64Decode(clean);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildCatCoverImage(
+    String photoSource,
+    String catName, {
+    BoxFit fit = BoxFit.cover,
+  }) {
+    final trimmed = photoSource.trim();
+    if (trimmed.isEmpty) {
+      return _catPlaceholder(catName);
+    }
+
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Image.network(
+        trimmed,
+        fit: fit,
+        errorBuilder: (_, _, _) => _catPlaceholder(catName),
+      );
+    }
+
+    if (trimmed.startsWith('assets/')) {
+      return Image.asset(
+        trimmed,
+        fit: fit,
+        errorBuilder: (_, _, _) => _catPlaceholder(catName),
+      );
+    }
+
+    final file = File(trimmed);
+    if (file.existsSync()) {
+      return Image.file(
+        file,
+        fit: fit,
+        errorBuilder: (_, _, _) => _catPlaceholder(catName),
+      );
+    }
+
+    final bytes = _tryDecodeBase64Image(trimmed);
+    if (bytes != null) {
+      return Image.memory(
+        bytes,
+        fit: fit,
+        errorBuilder: (_, _, _) => _catPlaceholder(catName),
+      );
+    }
+
+    return _catPlaceholder(catName);
+  }
+
+  void _openDirectInbox() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DirectInboxScreen()),
+    );
+  }
+
+  void _openAdoptionRequests() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const AdoptionRequestsScreen()),
+    );
+  }
+
+  Future<bool> _reauthenticateCurrentUser(String currentPassword) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return false;
+
+    final email = (user.email ?? '').trim();
+    if (email.isEmpty) return true;
+
+    final hasPasswordProvider = user.providerData.any(
+      (info) => info.providerId == 'password',
+    );
+    if (!hasPasswordProvider) return true;
+
+    if (currentPassword.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'missing-password',
+        message: 'Devam etmek için mevcut şifreni girmelisin.',
+      );
+    }
+
+    final credential = EmailAuthProvider.credential(
+      email: email,
+      password: currentPassword,
+    );
+    await user.reauthenticateWithCredential(credential);
+    return true;
+  }
+
+  String _mapAuthError(FirebaseAuthException e, String fallback) {
+    switch (e.code) {
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Mevcut şifre hatalı.';
+      case 'missing-password':
+        return 'Lütfen mevcut şifreni gir.';
+      case 'email-already-in-use':
+        return 'Bu e-posta adresi başka bir hesapta kullanılıyor.';
+      case 'invalid-email':
+        return 'Geçerli bir e-posta adresi gir.';
+      case 'requires-recent-login':
+        return 'Güvenlik için çıkış yapıp tekrar giriş yaptıktan sonra dene.';
+      default:
+        return e.message ?? fallback;
+    }
+  }
+
+  void _openAccountSettingsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 12,
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Ayarlar ve Hesap',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.deepPlum,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.pets_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Sahiplenme Başvurularım'),
+                  subtitle: const Text(
+                    'Gelen talepleri yönet ve başvurularının durumunu gör',
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _openAdoptionRequests();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.send_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Mesaj Kutusu (DM)'),
+                  subtitle: const Text('Özel sohbetlerini görüntüle'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _openDirectInbox();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.manage_accounts_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Hesap Ayarları'),
+                  subtitle: const Text(
+                    'Kullanıcı adı, e-posta ve şifre işlemlerini yönet',
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _openCredentialsHubSheet();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.add_a_photo_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Profil Fotoğrafını Değiştir'),
+                  subtitle: const Text('Galeriden yeni bir fotoğraf seç'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _pickAndSaveAvatar();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.quiz_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Yuva Uyum Testi'),
+                  subtitle: Text(
+                    (widget.profile?.livingQuizCompleted ?? false)
+                        ? 'Mevcut puan: ${widget.profile!.livingScore}/100'
+                        : 'Henüz çözülmedi',
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    widget.onOpenQuiz();
+                  },
+                ),
+                const Divider(height: 12),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.logout, color: Colors.redAccent),
+                  title: const Text(
+                    'Çıkış Yap',
+                    style: TextStyle(
+                      color: Colors.redAccent,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(sheetContext);
+                    await _authService.signOut();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _openCredentialsHubSheet() {
+    final user = _authService.currentUser;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 12,
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Hesap Ayarları',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.deepPlum,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.alternate_email,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Kullanıcı Adını Değiştir'),
+                  subtitle: Text('@$_currentUsername (şifre onayı gerekir)'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _changeUsernameDialog();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.email_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('E-posta Adresini Değiştir'),
+                  subtitle: Text(user?.email ?? 'Bilinmiyor'),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _changeEmailDialog();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.lock_reset,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Şifreyi Değiştir'),
+                  subtitle: const Text(
+                    'Mevcut şifreni doğrulayıp yeni şifre belirle',
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _changePasswordDialog();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _changeUsernameDialog() async {
+    if (_currentUserId.isEmpty) return;
+
+    final usernameController = TextEditingController(text: _currentUsername);
+    final passwordController = TextEditingController();
+    String? localError;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogInnerContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Kullanıcı Adını Değiştir'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: usernameController,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Yeni kullanıcı adı',
+                        prefixText: '@',
+                        hintText: 'ornek_kullanici',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Mevcut şifren (güvenlik onayı)',
+                      ),
+                    ),
+                    if (localError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        localError!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                  child: const Text('Vazgeç'),
+                ),
+                ElevatedButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final normalized = UserModel.normalizeUsername(
+                            usernameController.text,
+                          );
+                          if (normalized.length < 3) {
+                            setDialogState(() {
+                              localError =
+                                  'Kullanıcı adı en az 3 karakter olmalı.';
+                            });
+                            return;
+                          }
+
+                          setDialogState(() {
+                            saving = true;
+                            localError = null;
+                          });
+
+                          try {
+                            await _reauthenticateCurrentUser(
+                              passwordController.text,
+                            );
+
+                            final firestore = FirebaseFirestore.instance;
+                            final oldUsername = _currentUsername;
+                            final newUsernameDoc = await firestore
+                                .collection('usernames')
+                                .doc(normalized)
+                                .get();
+
+                            if (newUsernameDoc.exists) {
+                              final ownerUid =
+                                  (newUsernameDoc.data()?['uid'] ?? '')
+                                      .toString();
+                              if (ownerUid.isNotEmpty &&
+                                  ownerUid != _currentUserId) {
+                                setDialogState(() {
+                                  saving = false;
+                                  localError =
+                                      '@$normalized kullanıcı adı zaten alınmış.';
+                                });
+                                return;
+                              }
+                            }
+
+                            final user = FirebaseAuth.instance.currentUser;
+                            final batch = firestore.batch();
+
+                            batch.set(
+                              firestore.collection('users').doc(_currentUserId),
+                              {'username': normalized},
+                              SetOptions(merge: true),
+                            );
+
+                            batch.set(
+                              firestore.collection('usernames').doc(normalized),
+                              {
+                                'uid': _currentUserId,
+                                'username': normalized,
+                                'email': user?.email ?? '',
+                                'updatedAt': FieldValue.serverTimestamp(),
+                              },
+                              SetOptions(merge: true),
+                            );
+
+                            if (oldUsername.isNotEmpty &&
+                                oldUsername != normalized) {
+                              final oldDoc = await firestore
+                                  .collection('usernames')
+                                  .doc(oldUsername)
+                                  .get();
+                              if (oldDoc.exists &&
+                                  (oldDoc.data()?['uid'] ?? '').toString() ==
+                                      _currentUserId) {
+                                batch.delete(
+                                  firestore
+                                      .collection('usernames')
+                                      .doc(oldUsername),
+                                );
+                              }
+                            }
+
+                            await batch.commit();
+                            await user?.updateDisplayName(normalized);
+
+                            invalidateResolvedUsername(_currentUserId);
+                            setResolvedUsernameCache(
+                              _currentUserId,
+                              normalized,
+                            );
+
+                            if (!dialogContext.mounted) return;
+                            Navigator.pop(dialogContext);
+
+                            if (mounted) {
+                              setState(() => _overrideUsername = normalized);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Kullanıcı adın @$normalized olarak güncellendi.',
+                                  ),
+                                ),
+                              );
+                            }
+                          } on FirebaseAuthException catch (e) {
+                            if (dialogInnerContext.mounted) {
+                              setDialogState(() {
+                                saving = false;
+                                localError = _mapAuthError(
+                                  e,
+                                  'Kullanıcı adı güncellenemedi.',
+                                );
+                              });
+                            }
+                          } catch (e) {
+                            if (dialogInnerContext.mounted) {
+                              setDialogState(() {
+                                saving = false;
+                                localError = 'Güncellenemedi: $e';
+                              });
+                            }
+                          }
+                        },
+                  child: saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Kaydet'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), () {
+        usernameController.dispose();
+        passwordController.dispose();
+      });
+    });
+  }
+
+  Future<void> _changeEmailDialog() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || _currentUserId.isEmpty) return;
+
+    final emailController = TextEditingController(text: user.email ?? '');
+    final passwordController = TextEditingController();
+    String? localError;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogInnerContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('E-posta Adresini Değiştir'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: emailController,
+                      keyboardType: TextInputType.emailAddress,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Yeni e-posta adresi',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Mevcut şifren',
+                      ),
+                    ),
+                    if (localError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        localError!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                  child: const Text('Vazgeç'),
+                ),
+                ElevatedButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final newEmail = emailController.text.trim();
+                          if (newEmail.isEmpty || !newEmail.contains('@')) {
+                            setDialogState(() {
+                              localError = 'Geçerli bir e-posta adresi gir.';
+                            });
+                            return;
+                          }
+
+                          setDialogState(() {
+                            saving = true;
+                            localError = null;
+                          });
+
+                          try {
+                            await _reauthenticateCurrentUser(
+                              passwordController.text,
+                            );
+                            await user.verifyBeforeUpdateEmail(newEmail);
+
+                            if (!dialogContext.mounted) return;
+                            Navigator.pop(dialogContext);
+
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '$newEmail adresine doğrulama bağlantısı gönderildi.',
+                                  ),
+                                ),
+                              );
+                            }
+                          } on FirebaseAuthException catch (e) {
+                            if (dialogInnerContext.mounted) {
+                              setDialogState(() {
+                                saving = false;
+                                localError = _mapAuthError(
+                                  e,
+                                  'E-posta güncellenemedi.',
+                                );
+                              });
+                            }
+                          } catch (e) {
+                            if (dialogInnerContext.mounted) {
+                              setDialogState(() {
+                                saving = false;
+                                localError = 'E-posta güncellenemedi: $e';
+                              });
+                            }
+                          }
+                        },
+                  child: saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Doğrulama Gönder'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), () {
+        emailController.dispose();
+        passwordController.dispose();
+      });
+    });
+  }
+
+  Future<void> _changePasswordDialog() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+
+    final currentPassController = TextEditingController();
+    final newPassController = TextEditingController();
+    String? localError;
+    bool saving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogInnerContext, setDialogState) {
+            return AlertDialog(
+              title: const Text('Şifreyi Değiştir'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: currentPassController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Mevcut şifre',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: newPassController,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Yeni şifre (en az 6 karakter)',
+                      ),
+                    ),
+                    if (localError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        localError!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(dialogContext),
+                  child: const Text('Vazgeç'),
+                ),
+                ElevatedButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          final currentPass = currentPassController.text;
+                          final newPass = newPassController.text;
+
+                          if (newPass.length < 6) {
+                            setDialogState(() {
+                              localError =
+                                  'Yeni şifre en az 6 karakter olmalı.';
+                            });
+                            return;
+                          }
+
+                          setDialogState(() {
+                            saving = true;
+                            localError = null;
+                          });
+
+                          try {
+                            await _reauthenticateCurrentUser(currentPass);
+                            await user.updatePassword(newPass);
+
+                            if (!dialogContext.mounted) return;
+                            Navigator.pop(dialogContext);
+
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Şifren başarıyla güncellendi.'),
+                                ),
+                              );
+                            }
+                          } on FirebaseAuthException catch (e) {
+                            if (dialogInnerContext.mounted) {
+                              setDialogState(() {
+                                saving = false;
+                                localError = _mapAuthError(
+                                  e,
+                                  'Şifre güncellenemedi.',
+                                );
+                              });
+                            }
+                          } catch (e) {
+                            if (dialogInnerContext.mounted) {
+                              setDialogState(() {
+                                saving = false;
+                                localError = 'Şifre güncellenemedi: $e';
+                              });
+                            }
+                          }
+                        },
+                  child: saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Güncelle'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), () {
+        currentPassController.dispose();
+        newPassController.dispose();
+      });
+    });
   }
 
   Future<void> _pickAndSaveAvatar() async {
@@ -128,94 +978,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _openUserProfile(String userId, String userName) {
-    if (userId.trim().isEmpty) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => UserProfileScreen(
-          targetUserId: userId,
-          targetUserName: userName.trim().isEmpty ? 'Miyelo Üyesi' : userName,
-        ),
-      ),
-    );
+  int _countUnreadInDocs(List<QueryDocumentSnapshot> docs, String userId) {
+    if (userId.isEmpty) return 0;
+    var count = 0;
+    for (final doc in docs) {
+      final data = doc.data() as Map<String, dynamic>? ?? const {};
+      final unreadList = (data['unreadBy'] is List)
+          ? (data['unreadBy'] as List).map((e) => e.toString()).toList()
+          : const <String>[];
+      if (unreadList.contains(userId)) count++;
+    }
+    return count;
   }
 
-  void _openAccountSettingsSheet() {
-    final user = _authService.currentUser;
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'Ayarlar ve Hesap',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.deepPlum,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  leading: const Icon(
-                    Icons.add_a_photo_outlined,
-                    color: AppTheme.deepPlum,
-                  ),
-                  title: const Text('Profil Fotoğrafını Değiştir'),
-                  subtitle: const Text('Galeriden yeni bir fotoğraf seç'),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    _pickAndSaveAvatar();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.email_outlined,
-                    color: AppTheme.deepPlum,
-                  ),
-                  title: const Text('Hesap E-postası'),
-                  subtitle: Text(user?.email ?? 'Bilinmiyor'),
-                ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.quiz_outlined,
-                    color: AppTheme.deepPlum,
-                  ),
-                  title: const Text('Yuva Uyum Testi'),
-                  subtitle: Text(
-                    (widget.profile?.livingQuizCompleted ?? false)
-                        ? 'Mevcut puan: ${widget.profile!.livingScore}/100'
-                        : 'Henüz çözülmedi',
-                  ),
-                  onTap: () {
-                    Navigator.pop(sheetContext);
-                    widget.onOpenQuiz();
-                  },
-                ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.logout, color: Colors.redAccent),
-                  title: const Text(
-                    'Çıkış Yap',
-                    style: TextStyle(
-                      color: Colors.redAccent,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(sheetContext);
-                    await _authService.signOut();
-                  },
-                ),
-              ],
+  Widget _buildDmIconWithBadge(String userId) {
+    if (userId.isEmpty) {
+      return IconButton(
+        tooltip: 'Mesaj Kutusu (DM)',
+        icon: const Icon(Icons.send_outlined, color: AppTheme.deepPlum),
+        onPressed: _openDirectInbox,
+      );
+    }
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: _firestoreService.getUserDirectChatsStream(userId),
+      builder: (context, directSnap) {
+        final unreadCount =
+            _countUnreadInDocs(directSnap.data?.docs ?? const [], userId);
+
+        return IconButton(
+          tooltip: 'Mesaj Kutusu (DM)',
+          onPressed: _openDirectInbox,
+          icon: Badge(
+            isLabelVisible: unreadCount > 0,
+            label: Text('$unreadCount'),
+            child: const Icon(
+              Icons.send_outlined,
+              color: AppTheme.deepPlum,
             ),
           ),
         );
@@ -251,6 +1050,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         );
       },
     );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), editController.dispose);
+    });
 
     if (updated == null || updated == post.caption) return;
     await _firestoreService.updatePostCaption(post.id, updated);
@@ -328,21 +1131,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           Row(
             children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  onClosePostDialog?.call();
-                  _openUserProfile(item.authorId, item.authorName);
-                },
-                child: Text(
-                  item.authorName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: AppTheme.deepPlum,
-                    decoration: TextDecoration.underline,
-                  ),
+              clickableUserName(
+                context: context,
+                userId: item.authorId,
+                userName: item.authorName,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: AppTheme.deepPlum,
+                  decoration: TextDecoration.underline,
                 ),
               ),
               if (isReply)
@@ -442,13 +1239,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '${post.authorName} • Yorumlar',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.deepPlum,
-                      ),
+                    Row(
+                      children: [
+                        clickableUserName(
+                          context: context,
+                          userId: post.authorId,
+                          userName: post.authorName,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                        const Text(
+                          ' • Yorumlar',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                      ],
                     ),
                     const Divider(height: 18),
                     Expanded(
@@ -579,7 +1390,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(
+          const Duration(milliseconds: 300),
+          commentController.dispose,
+        );
+      });
+    });
   }
 
   void _openPostDetailDialog(PostModel initialPost) {
@@ -616,9 +1434,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           child: Row(
                             children: [
                               Flexible(
-                                child: Text(
-                                  post.authorName,
-                                  overflow: TextOverflow.ellipsis,
+                                child: clickableUserName(
+                                  context: context,
+                                  userId: post.authorId,
+                                  userName: post.authorName,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 15,
@@ -829,19 +1648,343 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildPostsTab(String userId) {
+    if (userId.isEmpty) return const SizedBox.shrink();
+
+    return StreamBuilder<List<PostModel>>(
+      stream: _firestoreService.getPostsByAuthor(userId),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('Gönderiler yüklenemedi: ${snapshot.error}'),
+          );
+        }
+        final posts = snapshot.data ?? const [];
+        if (posts.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.all(28),
+            child: Center(
+              child: Text(
+                'Henüz gönderin yok.',
+                style: TextStyle(
+                  color: AppTheme.deepPlum.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: posts.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 6,
+            mainAxisSpacing: 6,
+          ),
+          itemBuilder: (context, index) => _buildPostTile(posts[index]),
+        );
+      },
+    );
+  }
+
+  Widget _buildMyCatsTab(String userId) {
+    if (userId.isEmpty) return const SizedBox.shrink();
+
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('cats')
+          .where('ownerId', isEqualTo: userId)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('İlanlar yüklenemedi: ${snapshot.error}'),
+          );
+        }
+
+        final docs = snapshot.data?.docs ?? const [];
+        if (docs.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.all(28),
+            child: Center(
+              child: Text(
+                'Henüz ilan vermedin.',
+                style: TextStyle(
+                  color: AppTheme.deepPlum.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          itemCount: docs.length,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 0.85,
+          ),
+          itemBuilder: (context, index) {
+            final doc = docs[index];
+            final data = doc.data() as Map<String, dynamic>? ?? const {};
+            final catName = (data['name'] ?? 'İsimsiz Kedi').toString();
+            final ageText = (data['age'] ?? '').toString();
+            final photoUrls = _extractPhotoUrls(data);
+            final coverPhoto = photoUrls.isNotEmpty ? photoUrls.first : '';
+
+            return GestureDetector(
+              onTap: () {
+                final rawTemperament = data['temperament'];
+                final temperamentList = rawTemperament is List
+                    ? rawTemperament
+                        .map((e) => e.toString())
+                        .where((e) => e.isNotEmpty)
+                        .toList()
+                    : (rawTemperament != null &&
+                            rawTemperament.toString().trim().isNotEmpty
+                        ? [rawTemperament.toString().trim()]
+                        : const <String>['Sakin']);
+
+                final cat = CatModel(
+                  id: doc.id,
+                  name: catName,
+                  breed: (data['breed'] ?? 'Tekir').toString(),
+                  gender: (data['gender'] ?? 'Bilinmiyor').toString(),
+                  ageMonths: (data['ageMonths'] is num)
+                      ? (data['ageMonths'] as num).toInt()
+                      : 0,
+                  city: (data['city'] ?? '').toString(),
+                  district: (data['district'] ?? '').toString(),
+                  description: (data['description'] ?? '').toString(),
+                  photoUrls: photoUrls,
+                  ownerId: (data['ownerId'] ?? userId).toString(),
+                  temperament: temperamentList.isNotEmpty
+                      ? temperamentList
+                      : const <String>['Sakin'],
+                  isVaccinated: (data['isVaccinated'] as bool?) ?? false,
+                  isNeutered: (data['isNeutered'] as bool?) ?? false,
+                  createdAt: _parseDateTime(data['createdAt']),
+                );
+
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CatDetailScreen(
+                      cat: cat,
+                      onApplyPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                );
+              },
+              child: Card(
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _buildCatCoverImage(coverPhoto, catName),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            catName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13.5,
+                              color: AppTheme.deepPlum,
+                            ),
+                          ),
+                          if (ageText.isNotEmpty)
+                            Text(
+                              ageText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.deepPlum.withValues(alpha: 0.7),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _catPlaceholder(String name) {
+    return Container(
+      color: AppTheme.pastelPink.withValues(alpha: 0.25),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Icons.pets, color: AppTheme.deepPlum, size: 28),
+          const SizedBox(height: 4),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.deepPlum,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProfileSegmentBar() {
+    return Row(
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: () => setState(() => _selectedTabIndex = 0),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.grid_on,
+                        size: 18,
+                        color: _selectedTabIndex == 0
+                            ? AppTheme.deepPlum
+                            : AppTheme.deepPlum.withValues(alpha: 0.45),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Gönderilerim',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: _selectedTabIndex == 0
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: _selectedTabIndex == 0
+                              ? AppTheme.deepPlum
+                              : AppTheme.deepPlum.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  height: 2,
+                  color: _selectedTabIndex == 0
+                      ? AppTheme.deepPlum
+                      : Colors.transparent,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: InkWell(
+            onTap: () => setState(() => _selectedTabIndex = 1),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.pets,
+                        size: 18,
+                        color: _selectedTabIndex == 1
+                            ? AppTheme.deepPlum
+                            : AppTheme.deepPlum.withValues(alpha: 0.45),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'İlanlarım',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: _selectedTabIndex == 1
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: _selectedTabIndex == 1
+                              ? AppTheme.deepPlum
+                              : AppTheme.deepPlum.withValues(alpha: 0.55),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  height: 2,
+                  color: _selectedTabIndex == 1
+                      ? AppTheme.deepPlum
+                      : Colors.transparent,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentUser = _authService.currentUser;
     final userId = _currentUserId;
 
-    final displayName = (widget.profile?.fullName.isNotEmpty ?? false)
-        ? widget.profile!.fullName
+    final usernameText = '@$_currentUsername';
+    final fullNameText = (widget.profile?.fullName.trim().isNotEmpty ?? false)
+        ? widget.profile!.fullName.trim()
         : (currentUser?.email?.split('@').first ?? 'Miyelo Üyesi');
 
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Text(
+            usernameText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.deepPlum,
+            ),
+          ),
+          const SizedBox(height: 16),
           Row(
             children: [
               GestureDetector(
@@ -914,6 +2057,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                 ),
               ),
+              _buildDmIconWithBadge(userId),
               IconButton(
                 tooltip: 'Ayarlar ve Hesap',
                 icon: const Icon(Icons.menu, color: AppTheme.deepPlum),
@@ -923,58 +2067,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           const SizedBox(height: 10),
           Text(
-            displayName,
+            fullNameText,
             style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
               color: AppTheme.deepPlum,
             ),
           ),
-          const Divider(height: 24),
-          if (userId.isNotEmpty)
-            StreamBuilder<List<PostModel>>(
-              stream: _firestoreService.getPostsByAuthor(userId),
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (snapshot.hasError) {
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text('Gönderiler yüklenemedi: ${snapshot.error}'),
-                  );
-                }
-                final posts = snapshot.data ?? const [];
-                if (posts.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Center(
-                      child: Text(
-                        'Henüz gönderin yok.',
-                        style: TextStyle(
-                          color: AppTheme.deepPlum.withValues(alpha: 0.7),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: posts.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    crossAxisSpacing: 6,
-                    mainAxisSpacing: 6,
-                  ),
-                  itemBuilder: (context, index) => _buildPostTile(posts[index]),
-                );
-              },
-            ),
+          const SizedBox(height: 12),
+          _buildProfileSegmentBar(),
+          const SizedBox(height: 12),
+          if (_selectedTabIndex == 0)
+            _buildPostsTab(userId)
+          else
+            _buildMyCatsTab(userId),
         ],
       ),
     );

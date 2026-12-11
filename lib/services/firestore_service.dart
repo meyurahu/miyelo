@@ -493,7 +493,7 @@ class FirestoreService {
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(postDoc);
       if (!snap.exists) return;
-      final data = snap.data() as Map<String, dynamic>? ?? const {};
+      final data = snap.data()  ?? const {};
       final likes = (data['likedBy'] is List)
           ? (data['likedBy'] as List).map((e) => e.toString()).toList()
           : <String>[];
@@ -554,7 +554,7 @@ class FirestoreService {
 
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(postDoc);
-      final data = snap.data() as Map<String, dynamic>? ?? const {};
+      final data = snap.data()  ?? const {};
       final currentCount = (data['commentCount'] is num)
           ? (data['commentCount'] as num).toInt()
           : 0;
@@ -620,7 +620,7 @@ class FirestoreService {
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(commentRef);
       if (!snap.exists) return;
-      final data = snap.data() as Map<String, dynamic>? ?? const {};
+      final data = snap.data()  ?? const {};
       final likes = (data['likedBy'] is List)
           ? (data['likedBy'] as List).map((e) => e.toString()).toList()
           : <String>[];

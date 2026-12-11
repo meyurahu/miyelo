@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,77 @@ import '../screens/profile_screen.dart';
 import '../screens/user_profile_screen.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+
+final Map<String, String> _resolvedUsernameCache = <String, String>{};
+
+void invalidateResolvedUsername(String userId) {
+  final cleanId = userId.trim();
+  if (cleanId.isNotEmpty) {
+    _resolvedUsernameCache.remove(cleanId);
+  }
+}
+
+void setResolvedUsernameCache(String userId, String username) {
+  final cleanId = userId.trim();
+  if (cleanId.isNotEmpty && username.trim().isNotEmpty) {
+    _resolvedUsernameCache[cleanId] = username.trim();
+  }
+}
+
+String _sanitizeUsername(
+  String? rawName, {
+  String? fallbackUid,
+}) {
+  final normalized = UserModel.normalizeUsername(
+    rawName,
+    fallbackUid: fallbackUid,
+  );
+  if (normalized.isNotEmpty) return normalized;
+  return 'miyelo_uye';
+}
+
+Future<String> resolveCanonicalUsername(
+  String userId, {
+  String? fallbackName,
+}) async {
+  final cleanId = userId.trim();
+  final fallback = _sanitizeUsername(fallbackName, fallbackUid: cleanId);
+  if (cleanId.isEmpty) return fallback;
+
+  if (_resolvedUsernameCache.containsKey(cleanId)) {
+    return _resolvedUsernameCache[cleanId]!;
+  }
+
+  try {
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(cleanId)
+        .get();
+    final data = doc.data();
+    final fetchedUsername = (data?['username'] ?? '').toString().trim();
+    final fetchedFullName = (data?['fullName'] ?? '').toString().trim();
+    final email = (data?['email'] ?? '').toString().trim();
+
+    final resolved = fetchedUsername.isNotEmpty
+        ? UserModel.normalizeUsername(
+            fetchedUsername,
+            fallbackFullName: fetchedFullName,
+            fallbackEmail: email,
+            fallbackUid: cleanId,
+          )
+        : UserModel.normalizeUsername(
+            fallbackName,
+            fallbackFullName: fetchedFullName,
+            fallbackEmail: email,
+            fallbackUid: cleanId,
+          );
+
+    _resolvedUsernameCache[cleanId] = resolved;
+    return resolved;
+  } catch (_) {
+    return fallback;
+  }
+}
 
 Future<void> openUserProfileScreen(
   BuildContext context, {
@@ -21,7 +93,7 @@ Future<void> openUserProfileScreen(
   }
 
   final authService = AuthService();
-  final currentUserId = authService.currentUser?.uid ?? '';
+  final currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
   if (currentUserId.isNotEmpty && cleanUserId == currentUserId) {
     final UserModel? currentProfile = await authService.getCurrentUserProfile();
     if (!context.mounted) return;
@@ -123,13 +195,17 @@ Future<void> openUserProfileScreen(
     return;
   }
 
+  final canonicalUsername = await resolveCanonicalUsername(
+    cleanUserId,
+    fallbackName: targetUserName,
+  );
+  if (!context.mounted) return;
+
   await Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => UserProfileScreen(
         targetUserId: cleanUserId,
-        targetUserName: (targetUserName ?? '').trim().isEmpty
-            ? 'Miyelo Üyesi'
-            : targetUserName!.trim(),
+        targetUserName: canonicalUsername,
       ),
     ),
   );
@@ -143,23 +219,32 @@ Widget clickableUserName({
   int maxLines = 1,
   TextOverflow overflow = TextOverflow.ellipsis,
 }) {
-  final displayName = userName.trim().isEmpty ? 'Miyelo Üyesi' : userName.trim();
+  final initialName = _sanitizeUsername(userName, fallbackUid: userId);
 
-  return InkWell(
-    onTap: () => openUserProfileScreen(
-      context,
-      targetUserId: userId,
-      targetUserName: displayName,
-    ),
-    borderRadius: BorderRadius.circular(6),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Text(
-        displayName,
-        maxLines: maxLines,
-        overflow: overflow,
-        style: style,
-      ),
-    ),
+  return FutureBuilder<String>(
+    future: resolveCanonicalUsername(userId, fallbackName: initialName),
+    initialData: _resolvedUsernameCache[userId.trim()] ?? initialName,
+    builder: (context, snapshot) {
+      final displayName =
+          _sanitizeUsername(snapshot.data ?? initialName, fallbackUid: userId);
+
+      return InkWell(
+        onTap: () => openUserProfileScreen(
+          context,
+          targetUserId: userId,
+          targetUserName: displayName,
+        ),
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(
+            displayName,
+            maxLines: maxLines,
+            overflow: overflow,
+            style: style,
+          ),
+        ),
+      );
+    },
   );
 }

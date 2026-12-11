@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../models/user_model.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
@@ -27,21 +28,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   late final String _currentUserId;
   late final String _chatId;
-  String _resolvedRecipientName = '';
+  String _resolvedRecipientUsername = '';
   bool _isSending = false;
 
   @override
   void initState() {
     super.initState();
     _currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
-    _resolvedRecipientName = widget.recipientName.trim().isEmpty
-        ? 'Miyelo Üyesi'
-        : widget.recipientName.trim();
+    _resolvedRecipientUsername = UserModel.normalizeUsername(
+      widget.recipientName,
+      fallbackUid: widget.recipientId,
+    );
     _chatId = _currentUserId.isNotEmpty
         ? _firestoreService.buildDirectChatId(_currentUserId, widget.recipientId)
         : '';
 
-    _resolveRecipientName();
+    _resolveRecipientUsername();
     if (_currentUserId.isNotEmpty && _chatId.isNotEmpty) {
       _firestoreService.markChatRead(
         collectionName: 'direct_chats',
@@ -51,22 +53,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     }
   }
 
-  Future<void> _resolveRecipientName() async {
+  Future<void> _resolveRecipientUsername() async {
     if (widget.recipientId.trim().isEmpty) return;
     try {
-      final userDoc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.recipientId.trim())
-          .get();
-      final data = userDoc.data();
-      final fetchedName = (data?['fullName'] ??
-              data?['name'] ??
-              data?['displayName'] ??
-              '')
-          .toString()
-          .trim();
-      if (fetchedName.isNotEmpty && mounted) {
-        setState(() => _resolvedRecipientName = fetchedName);
+      final canonical = await resolveCanonicalUsername(
+        widget.recipientId.trim(),
+        fallbackName: widget.recipientName,
+      );
+      if (canonical.isNotEmpty && mounted) {
+        setState(() => _resolvedRecipientUsername = canonical);
       }
     } catch (_) {}
   }
@@ -80,11 +75,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   String _currentUserName() {
     final user = FirebaseAuth.instance.currentUser;
-    final displayName = (user?.displayName ?? '').trim();
-    if (displayName.isNotEmpty) return displayName;
-    final email = (user?.email ?? '').trim();
-    if (email.contains('@')) return email.split('@').first;
-    return 'Miyelo Üyesi';
+    return UserModel.normalizeUsername(
+      user?.displayName,
+      fallbackEmail: user?.email,
+      fallbackUid: user?.uid,
+    );
   }
 
   Future<void> _handleSend() async {
@@ -98,7 +93,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         senderId: _currentUserId,
         senderName: _currentUserName(),
         recipientId: widget.recipientId,
-        recipientName: _resolvedRecipientName,
+        recipientName: _resolvedRecipientUsername,
         text: text,
       );
       if (_scrollController.hasClients) {
@@ -133,7 +128,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   .doc(_chatId)
                   .snapshots(),
           builder: (context, chatSnap) {
-            String titleName = _resolvedRecipientName;
+            String titleUsername = _resolvedRecipientUsername;
             final chatData = chatSnap.data?.data() as Map<String, dynamic>?;
             final namesMap =
                 chatData?['participantNames'] as Map<String, dynamic>?;
@@ -141,13 +136,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             if (mapName != null &&
                 mapName.isNotEmpty &&
                 mapName != 'İlan Sahibi') {
-              titleName = mapName;
+              titleUsername = UserModel.normalizeUsername(
+                mapName,
+                fallbackUid: widget.recipientId,
+              );
             }
 
             return clickableUserName(
               context: context,
               userId: widget.recipientId,
-              userName: titleName,
+              userName: titleUsername,
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -195,9 +193,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               (data['senderId'] ?? '').toString();
                           final isMe = senderId == _currentUserId;
                           final text = (data['text'] ?? '').toString();
-                          final senderName =
-                              (data['senderName'] ?? 'Miyelo Üyesi')
-                                  .toString();
+                          final senderName = UserModel.normalizeUsername(
+                            (data['senderName'] ?? '').toString(),
+                            fallbackUid: senderId,
+                          );
 
                           return Align(
                             alignment: isMe
@@ -214,9 +213,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     MediaQuery.of(context).size.width * 0.76,
                               ),
                               decoration: BoxDecoration(
-                                color: isMe
-                                    ? AppTheme.deepPlum
-                                    : Colors.white,
+                                color: isMe ? AppTheme.deepPlum : Colors.white,
                                 borderRadius: BorderRadius.circular(16),
                               ),
                               child: Column(
@@ -288,7 +285,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     backgroundColor: AppTheme.deepPlum,
                     child: IconButton(
                       onPressed: _isSending ? null : _handleSend,
-                      icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                      icon: const Icon(
+                        Icons.send,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                     ),
                   ),
                 ],
@@ -296,6 +297,181 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class DirectInboxScreen extends StatelessWidget {
+  const DirectInboxScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUserId = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final firestoreService = FirestoreService();
+
+    if (currentUserId.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Mesaj Kutusu (DM)'),
+        ),
+        body: const Center(
+          child: Text('Mesaj kutusunu görmek için giriş yapmalısın.'),
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mesaj Kutusu (DM)'),
+      ),
+      body: StreamBuilder<QuerySnapshot>(
+        stream: firestoreService.getUserDirectChatsStream(currentUserId),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Sohbetler yüklenemedi: ${snapshot.error}'),
+              ),
+            );
+          }
+
+          final docs = snapshot.data?.docs.toList() ?? [];
+          if (docs.isEmpty) {
+            return Center(
+              child: Text(
+                'Henüz mesajlaşman yok.',
+                style: TextStyle(
+                  color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                ),
+              ),
+            );
+          }
+
+          return ListView.separated(
+            padding: const EdgeInsets.all(12),
+            itemCount: docs.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final data =
+                  docs[index].data() as Map<String, dynamic>? ?? const {};
+              final participants = (data['participants'] is List)
+                  ? (data['participants'] as List)
+                      .map((e) => e.toString())
+                      .toList()
+                  : const <String>[];
+              final otherId = participants.firstWhere(
+                (id) => id != currentUserId,
+                orElse: () => '',
+              );
+              final namesMap = (data['participantNames'] is Map)
+                  ? Map<String, dynamic>.from(data['participantNames'] as Map)
+                  : const <String, dynamic>{};
+              final rawOtherName = (namesMap[otherId] ??
+                      data['otherUserName'] ??
+                      '')
+                  .toString();
+              final normalizedOtherName = UserModel.normalizeUsername(
+                rawOtherName,
+                fallbackUid: otherId,
+              );
+              final lastMessage = (data['lastMessage'] ?? '').toString();
+              final unreadList = (data['unreadBy'] is List)
+                  ? (data['unreadBy'] as List)
+                      .map((e) => e.toString())
+                      .toList()
+                  : const <String>[];
+              final isUnread = unreadList.contains(currentUserId);
+
+              return Card(
+                color: isUnread
+                    ? AppTheme.pastelPink.withValues(alpha: 0.16)
+                    : null,
+                child: ListTile(
+                  leading: GestureDetector(
+                    onTap: otherId.isEmpty
+                        ? null
+                        : () => openUserProfileScreen(
+                              context,
+                              targetUserId: otherId,
+                              targetUserName: normalizedOtherName,
+                            ),
+                    child: CircleAvatar(
+                      backgroundColor:
+                          AppTheme.pastelPink.withValues(alpha: 0.35),
+                      child: const Icon(
+                        Icons.chat_bubble_outline,
+                        color: AppTheme.deepPlum,
+                      ),
+                    ),
+                  ),
+                  title: otherId.isEmpty
+                      ? Text(
+                          normalizedOtherName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        )
+                      : clickableUserName(
+                          context: context,
+                          userId: otherId,
+                          userName: normalizedOtherName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                  subtitle: lastMessage.isNotEmpty
+                      ? Text(
+                          lastMessage,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : null,
+                  trailing: isUnread
+                      ? Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.deepPlum,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'Yeni',
+                            style: TextStyle(color: Colors.white, fontSize: 11),
+                          ),
+                        )
+                      : const Icon(Icons.chevron_right),
+                  onTap: otherId.isEmpty
+                      ? null
+                      : () async {
+                          final canonicalUsername =
+                              await resolveCanonicalUsername(
+                            otherId,
+                            fallbackName: normalizedOtherName,
+                          );
+                          if (!context.mounted) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => DirectChatScreen(
+                                recipientId: otherId,
+                                recipientName: canonicalUsername,
+                              ),
+                            ),
+                          );
+                        },
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

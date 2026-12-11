@@ -9,7 +9,7 @@ import '../models/user_model.dart';
 import '../services/firestore_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
-import 'user_profile_screen.dart';
+import '../utils/user_profile_navigation.dart';
 
 class FeedScreen extends StatefulWidget {
   final UserModel? profile;
@@ -47,18 +47,6 @@ class _FeedScreenState extends State<FeedScreen> {
     final email = FirebaseAuth.instance.currentUser?.email ?? '';
     if (email.contains('@')) return email.split('@').first;
     return 'Kedi Sever';
-  }
-
-  void _openUserProfile(String userId, String userName) {
-    if (userId.trim().isEmpty) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => UserProfileScreen(
-          targetUserId: userId,
-          targetUserName: userName.trim().isEmpty ? 'Miyelo Üyesi' : userName,
-        ),
-      ),
-    );
   }
 
   Future<void> _pickPostPhoto() async {
@@ -231,14 +219,12 @@ class _FeedScreenState extends State<FeedScreen> {
         children: [
           Row(
             children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _openUserProfile(item.authorId, item.authorName);
-                },
-                child: Text(
-                  item.authorName,
+              InkWell(
+                onTap: () => Navigator.pop(sheetContext),
+                child: clickableUserName(
+                  context: context,
+                  userId: item.authorId,
+                  userName: item.authorName,
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
@@ -341,13 +327,27 @@ class _FeedScreenState extends State<FeedScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      '${post.authorName} • Yorumlar',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.deepPlum,
-                      ),
+                    Row(
+                      children: [
+                        clickableUserName(
+                          context: context,
+                          userId: post.authorId,
+                          userName: post.authorName,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                        const Text(
+                          ' • Yorumlar',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                      ],
                     ),
                     const Divider(height: 18),
                     Expanded(
@@ -654,57 +654,53 @@ class _FeedScreenState extends State<FeedScreen> {
                           Row(
                             children: [
                               Expanded(
-                                child: InkWell(
-                                  onTap: () => _openUserProfile(
-                                    post.authorId,
-                                    post.authorName,
-                                  ),
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: Padding(
-                                    padding:
-                                        const EdgeInsets.symmetric(vertical: 2),
-                                    child: Row(
-                                      children: [
-                                        CircleAvatar(
-                                          radius: 18,
-                                          backgroundColor: AppTheme.pastelPink
-                                              .withValues(alpha: 0.35),
-                                          child: const Icon(
-                                            Icons.pets,
-                                            size: 18,
-                                            color: AppTheme.deepPlum,
-                                          ),
+                                child: Row(
+                                  children: [
+                                    GestureDetector(
+                                      onTap: () => openUserProfileScreen(
+                                        context,
+                                        targetUserId: post.authorId,
+                                        targetUserName: post.authorName,
+                                      ),
+                                      child: CircleAvatar(
+                                        radius: 18,
+                                        backgroundColor: AppTheme.pastelPink
+                                            .withValues(alpha: 0.35),
+                                        child: const Icon(
+                                          Icons.pets,
+                                          size: 18,
+                                          color: AppTheme.deepPlum,
                                         ),
-                                        const SizedBox(width: 10),
-                                        Flexible(
-                                          child: Text(
-                                            post.authorName,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              color: AppTheme.deepPlum,
-                                              decoration:
-                                                  TextDecoration.underline,
-                                            ),
-                                          ),
-                                        ),
-                                        if (post.isEdited)
-                                          Padding(
-                                            padding:
-                                                const EdgeInsets.only(left: 6),
-                                            child: Text(
-                                              '• düzeltildi',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontStyle: FontStyle.italic,
-                                                color: AppTheme.deepPlum
-                                                    .withValues(alpha: 0.5),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
+                                      ),
                                     ),
-                                  ),
+                                    const SizedBox(width: 10),
+                                    Flexible(
+                                      child: clickableUserName(
+                                        context: context,
+                                        userId: post.authorId,
+                                        userName: post.authorName,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: AppTheme.deepPlum,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ),
+                                    if (post.isEdited)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(left: 6),
+                                        child: Text(
+                                          '• düzeltildi',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontStyle: FontStyle.italic,
+                                            color: AppTheme.deepPlum
+                                                .withValues(alpha: 0.5),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
                               if (isOwnPost)

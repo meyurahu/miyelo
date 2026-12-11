@@ -2,35 +2,38 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../models/post_model.dart';
+import '../models/user_model.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
-import 'adoption_chat_screen.dart';
-import 'user_profile_screen.dart';
+import '../utils/user_profile_navigation.dart';
+import 'direct_chat_screen.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
 
-  String _titleForType(String type, String fromName, String catName) {
+  String _actionTextForType(String type, String catName) {
     switch (type) {
       case 'like':
-        return '$fromName gönderini beğendi';
+        return 'gönderini beğendi';
       case 'comment_like':
-        return '$fromName yorumunu beğendi';
+        return 'yorumunu beğendi';
       case 'comment_reply':
-        return '$fromName yorumuna yanıt verdi';
+        return 'yorumuna yanıt verdi';
       case 'adoption_request':
         return catName.isNotEmpty
-            ? '$fromName • $catName için talep gönderdi'
-            : '$fromName sahiplenme talebi gönderdi';
+            ? '• $catName için talep gönderdi'
+            : 'sahiplenme talebi gönderdi';
       case 'adoption_message':
-        return '$fromName yeni mesaj gönderdi';
+      case 'direct_message':
+        return 'yeni mesaj gönderdi';
       case 'adoption_approved':
         return catName.isNotEmpty
-            ? '$catName sahiplendirme talebin onaylandı'
-            : 'Sahiplendirme talebin onaylandı';
+            ? '• $catName sahiplendirme talebin onaylandı'
+            : 'sahiplendirme talebin onaylandı';
       case 'comment':
       default:
-        return '$fromName gönderine yorum yaptı';
+        return 'gönderine yorum yaptı';
     }
   }
 
@@ -44,12 +47,426 @@ class NotificationsScreen extends StatelessWidget {
       case 'adoption_request':
         return Icons.pets;
       case 'adoption_message':
+      case 'direct_message':
         return Icons.chat;
       case 'adoption_approved':
         return Icons.verified;
       case 'comment':
       default:
         return Icons.chat_bubble;
+    }
+  }
+
+  bool _isChatNotification(String type) {
+    return type == 'adoption_request' ||
+        type == 'adoption_message' ||
+        type == 'adoption_approved' ||
+        type == 'direct_message';
+  }
+
+  bool _isPostCommentNotification(String type) {
+    return type == 'comment' ||
+        type == 'comment_reply' ||
+        type == 'comment_like' ||
+        type == 'like';
+  }
+
+  DateTime _parseDate(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
+    return DateTime.now();
+  }
+
+  Future<void> _openPostCommentsFromNotification(
+    BuildContext context, {
+    required FirestoreService firestoreService,
+    required String currentUserId,
+    required String postId,
+    required String fallbackAuthorId,
+    required String fallbackAuthorUsername,
+  }) async {
+    final cleanPostId = postId.trim();
+    if (cleanPostId.isEmpty) {
+      if (fallbackAuthorId.isNotEmpty) {
+        final canonicalUsername = await resolveCanonicalUsername(
+          fallbackAuthorId,
+          fallbackName: fallbackAuthorUsername,
+        );
+        if (!context.mounted) return;
+        await openUserProfileScreen(
+          context,
+          targetUserId: fallbackAuthorId,
+          targetUserName: canonicalUsername,
+        );
+      }
+      return;
+    }
+
+    try {
+      final postSnap = await FirebaseFirestore.instance
+          .collection('posts')
+          .doc(cleanPostId)
+          .get();
+
+      if (!context.mounted) return;
+
+      if (!postSnap.exists || postSnap.data() == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('İlgili gönderi bulunamadı veya silinmiş.'),
+          ),
+        );
+        if (fallbackAuthorId.isNotEmpty) {
+          final canonicalUsername = await resolveCanonicalUsername(
+            fallbackAuthorId,
+            fallbackName: fallbackAuthorUsername,
+          );
+          if (!context.mounted) return;
+          await openUserProfileScreen(
+            context,
+            targetUserId: fallbackAuthorId,
+            targetUserName: canonicalUsername,
+          );
+        }
+        return;
+      }
+
+      final postData = postSnap.data()!;
+      final likedRaw = postData['likedBy'];
+      final likedBy = likedRaw is List
+          ? likedRaw.map((e) => e.toString()).toList()
+          : const <String>[];
+
+      final post = PostModel(
+        id: postSnap.id,
+        authorId: (postData['authorId'] ?? fallbackAuthorId).toString(),
+        authorName: (postData['authorName'] ?? fallbackAuthorUsername).toString(),
+        caption: (postData['caption'] ?? '').toString(),
+        photoUrl: (postData['photoUrl'] ?? '').toString(),
+        likedBy: likedBy,
+        commentCount: (postData['commentCount'] is num)
+            ? (postData['commentCount'] as num).toInt()
+            : 0,
+        isEdited: postData['isEdited'] == true,
+        createdAt: _parseDate(postData['createdAt']),
+      );
+
+      final currentUser = FirebaseAuth.instance.currentUser;
+      final currentUsername = UserModel.normalizeUsername(
+        currentUser?.displayName,
+        fallbackEmail: currentUser?.email,
+        fallbackUid: currentUser?.uid,
+      );
+
+      final commentController = TextEditingController();
+      PostCommentModel? replyingToComment;
+
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (sheetContext) {
+          return StatefulBuilder(
+            builder: (sheetInnerContext, setSheetState) {
+              return Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  top: 16,
+                  bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+                ),
+                child: SizedBox(
+                  height: 450,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          clickableUserName(
+                            context: sheetInnerContext,
+                            userId: post.authorId,
+                            userName: post.authorName,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.deepPlum,
+                            ),
+                          ),
+                          const Text(
+                            ' • Yorumlar',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.deepPlum,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 18),
+                      Expanded(
+                        child: StreamBuilder<List<PostCommentModel>>(
+                          stream: firestoreService.getCommentsStream(post.id),
+                          builder: (context, snapshot) {
+                            if (snapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const Center(
+                                child: CircularProgressIndicator(),
+                              );
+                            }
+                            final comments = snapshot.data ?? const [];
+                            if (comments.isEmpty) {
+                              return Center(
+                                child: Text(
+                                  'Henüz yorum yok.',
+                                  style: TextStyle(
+                                    color: AppTheme.deepPlum
+                                        .withValues(alpha: 0.7),
+                                  ),
+                                ),
+                              );
+                            }
+                            return ListView.separated(
+                              itemCount: comments.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (context, index) {
+                                final item = comments[index];
+                                final isReply =
+                                    item.replyToAuthorName.trim().isNotEmpty;
+                                final isCommentLiked =
+                                    item.likedBy.contains(currentUserId);
+
+                                return Container(
+                                  margin: EdgeInsets.only(
+                                    left: isReply ? 28 : 0,
+                                  ),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: isReply
+                                        ? AppTheme.pastelPink
+                                            .withValues(alpha: 0.16)
+                                        : AppTheme.creamBackground,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: isReply
+                                        ? Border(
+                                            left: BorderSide(
+                                              color: AppTheme.deepPlum
+                                                  .withValues(alpha: 0.45),
+                                              width: 3,
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          clickableUserName(
+                                            context: sheetInnerContext,
+                                            userId: item.authorId,
+                                            userName: item.authorName,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 13,
+                                              color: AppTheme.deepPlum,
+                                              decoration:
+                                                  TextDecoration.underline,
+                                            ),
+                                          ),
+                                          if (isReply)
+                                            Flexible(
+                                              child: Padding(
+                                                padding: const EdgeInsets.only(
+                                                  left: 6,
+                                                ),
+                                                child: Text(
+                                                  '↪ @${item.replyToAuthorName}',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppTheme.deepPlum
+                                                        .withValues(alpha: 0.7),
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        item.text,
+                                        style: const TextStyle(fontSize: 14),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Row(
+                                        children: [
+                                          InkWell(
+                                            onTap: () =>
+                                                firestoreService.toggleCommentLike(
+                                              post.id,
+                                              item,
+                                              currentUserId,
+                                              actorName: currentUsername,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  isCommentLiked
+                                                      ? Icons.favorite
+                                                      : Icons.favorite_border,
+                                                  size: 16,
+                                                  color: AppTheme.deepPlum,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  item.likedBy.isEmpty
+                                                      ? 'Beğen'
+                                                      : '${item.likedBy.length}',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppTheme.deepPlum
+                                                        .withValues(alpha: 0.8),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          const SizedBox(width: 16),
+                                          InkWell(
+                                            onTap: () => setSheetState(
+                                              () => replyingToComment = item,
+                                            ),
+                                            child: Text(
+                                              'Yanıtla',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppTheme.deepPlum
+                                                    .withValues(alpha: 0.8),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                      if (replyingToComment != null) ...[
+                        const SizedBox(height: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.pastelPink.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '@${replyingToComment!.authorName} kullanıcısına yanıt veriliyor',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.deepPlum,
+                                  ),
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () => setSheetState(
+                                  () => replyingToComment = null,
+                                ),
+                                child: const Icon(Icons.close, size: 16),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: commentController,
+                              decoration: InputDecoration(
+                                hintText: replyingToComment != null
+                                    ? '@${replyingToComment!.authorName} yanıtla...'
+                                    : 'Yorum yaz...',
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.send,
+                              color: AppTheme.deepPlum,
+                            ),
+                            onPressed: () async {
+                              final text = commentController.text.trim();
+                              if (text.isEmpty || currentUserId.isEmpty) return;
+                              final targetId = replyingToComment?.authorId ?? '';
+                              final targetName =
+                                  replyingToComment?.authorName ?? '';
+                              commentController.clear();
+                              setSheetState(() => replyingToComment = null);
+                              await firestoreService.addComment(
+                                post.id,
+                                PostCommentModel(
+                                  id: '',
+                                  authorId: currentUserId,
+                                  authorName: currentUsername,
+                                  text: text,
+                                  replyToAuthorId: targetId,
+                                  replyToAuthorName: targetName,
+                                  createdAt: DateTime.now(),
+                                ),
+                                postOwnerId: post.authorId,
+                                postCaption: post.caption,
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+      commentController.dispose();
+    } catch (_) {
+      if (!context.mounted) return;
+      if (fallbackAuthorId.isNotEmpty) {
+        final canonicalUsername = await resolveCanonicalUsername(
+          fallbackAuthorId,
+          fallbackName: fallbackAuthorUsername,
+        );
+        if (!context.mounted) return;
+        await openUserProfileScreen(
+          context,
+          targetUserId: fallbackAuthorId,
+          targetUserName: canonicalUsername,
+        );
+      }
     }
   }
 
@@ -111,76 +528,121 @@ class NotificationsScreen extends StatelessWidget {
             final data = doc.data() as Map<String, dynamic>? ?? const {};
             final type = (data['type'] ?? 'comment').toString();
             final fromUserId = (data['fromUserId'] ?? '').toString();
-            final fromName = (data['fromUserName'] ?? 'Bir kullanıcı').toString();
+            final rawFromName =
+                (data['fromUserName'] ?? 'miyelo_uye').toString();
             final commentText = (data['commentText'] ?? '').toString();
             final catName = (data['catName'] ?? '').toString();
-            final chatId = (data['chatId'] ?? '').toString();
-            final requestId = (data['requestId'] ?? '').toString();
-            final catId = (data['catId'] ?? '').toString();
+            final postId = (data['postId'] ?? '').toString();
             final isRead = data['isRead'] == true;
-
-            final isAdoptionType = type == 'adoption_request' ||
-                type == 'adoption_message' ||
-                type == 'adoption_approved';
+            final actionLabel = _actionTextForType(type, catName);
 
             return Card(
               color: isRead
                   ? null
                   : AppTheme.pastelPink.withValues(alpha: 0.16),
               child: ListTile(
-                onTap: () {
-                  if (isAdoptionType && chatId.isNotEmpty) {
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                onTap: () async {
+                  if (!isRead) {
+                    await firestoreService.markNotificationRead(userId, doc.id);
+                  }
+                  if (!context.mounted) return;
+
+                  final canonicalUsername = await resolveCanonicalUsername(
+                    fromUserId,
+                    fallbackName: rawFromName,
+                  );
+                  if (!context.mounted) return;
+
+                  if (_isPostCommentNotification(type)) {
+                    await _openPostCommentsFromNotification(
+                      context,
+                      firestoreService: firestoreService,
+                      currentUserId: userId,
+                      postId: postId,
+                      fallbackAuthorId: fromUserId,
+                      fallbackAuthorUsername: canonicalUsername,
+                    );
+                    return;
+                  }
+
+                  if (_isChatNotification(type) && fromUserId.isNotEmpty) {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => AdoptionChatScreen(
-                          chatId: chatId,
-                          otherUserId: fromUserId,
-                          otherUserName: fromName,
-                          catName: catName,
-                          requestId: requestId.isEmpty ? null : requestId,
-                          catId: catId.isEmpty ? null : catId,
-                          ownerId: type == 'adoption_request' ? userId : null,
-                          adopterId:
-                              type == 'adoption_request' ? fromUserId : null,
-                          adopterName:
-                              type == 'adoption_request' ? fromName : null,
+                        builder: (_) => DirectChatScreen(
+                          recipientId: fromUserId,
+                          recipientName: canonicalUsername,
                         ),
                       ),
                     );
                   } else if (fromUserId.isNotEmpty) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => UserProfileScreen(
-                          targetUserId: fromUserId,
-                          targetUserName: fromName,
-                        ),
-                      ),
+                    await openUserProfileScreen(
+                      context,
+                      targetUserId: fromUserId,
+                      targetUserName: canonicalUsername,
                     );
                   }
                 },
-                leading: CircleAvatar(
-                  backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
-                  child: Icon(
-                    _iconForType(type),
-                    color: AppTheme.deepPlum,
-                    size: 20,
+                leading: GestureDetector(
+                  onTap: fromUserId.isEmpty
+                      ? null
+                      : () => openUserProfileScreen(
+                            context,
+                            targetUserId: fromUserId,
+                            targetUserName: rawFromName,
+                          ),
+                  child: CircleAvatar(
+                    radius: 20,
+                    backgroundColor:
+                        AppTheme.pastelPink.withValues(alpha: 0.35),
+                    child: Icon(
+                      _iconForType(type),
+                      color: AppTheme.deepPlum,
+                      size: 20,
+                    ),
                   ),
                 ),
-                title: Text(
-                  _titleForType(type, fromName, catName),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14.5,
-                    color: AppTheme.deepPlum,
-                  ),
+                title: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 4,
+                  runSpacing: 2,
+                  children: [
+                    if (fromUserId.isNotEmpty)
+                      clickableUserName(
+                        context: context,
+                        userId: fromUserId,
+                        userName: rawFromName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: AppTheme.deepPlum,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    Text(
+                      actionLabel,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w500,
+                        fontSize: 14,
+                        color: AppTheme.deepPlum,
+                      ),
+                    ),
+                  ],
                 ),
                 subtitle: commentText.isNotEmpty
                     ? Padding(
-                        padding: const EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.only(top: 6),
                         child: Text(
                           commentText,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.deepPlum.withValues(alpha: 0.78),
+                          ),
                         ),
                       )
                     : null,

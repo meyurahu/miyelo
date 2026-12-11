@@ -35,8 +35,6 @@ class _HomeScreenState extends State<HomeScreen> {
         return 'Pati Akışı';
       case 2:
         return 'Bildirimler';
-      case 3:
-        return 'Profilim';
       default:
         return 'Miyelo';
     }
@@ -504,9 +502,11 @@ class _HomeScreenState extends State<HomeScreen> {
         final profile = profileSnapshot.data;
 
         return Scaffold(
-          appBar: AppBar(
-            title: Text(_screenTitle),
-          ),
+          appBar: _currentIndex == 3
+              ? null
+              : AppBar(
+                  title: Text(_screenTitle),
+                ),
           floatingActionButton: _currentIndex == 0
               ? FloatingActionButton.extended(
                   backgroundColor: AppTheme.deepPlum,
