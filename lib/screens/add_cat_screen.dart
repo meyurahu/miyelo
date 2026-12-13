@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/cat_model.dart';
+import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
+import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
 class AddCatScreen extends StatefulWidget {
@@ -18,6 +20,8 @@ class AddCatScreen extends StatefulWidget {
 class _AddCatScreenState extends State<AddCatScreen> {
   final _formKey = GlobalKey<FormState>();
   final _firestoreService = FirestoreService();
+  final _authService = AuthService();
+  final _storageService = StorageService();
   final _picker = ImagePicker();
 
   final _nameController = TextEditingController();
@@ -127,6 +131,25 @@ class _AddCatScreenState extends State<AddCatScreen> {
           ? 'Melez / Tekir'
           : _breedController.text.trim();
 
+      final uploadedPhotoUrls = <String>[];
+      for (var i = 0; i < _selectedPhotos.length; i++) {
+        final localFile = File(_selectedPhotos[i].path);
+        final resolvedUrl = await _storageService.uploadImage(
+          file: localFile,
+          folder: 'cats',
+          ownerId: user.uid,
+        );
+        uploadedPhotoUrls.add(resolvedUrl);
+      }
+
+      final currentProfile = await _authService.getCurrentUserProfile();
+      final ownerUsername = currentProfile?.effectiveUsername.trim() ?? '';
+      final resolvedOwnerName = ownerUsername.isNotEmpty
+          ? '@$ownerUsername'
+          : ((user.displayName?.trim().isNotEmpty ?? false)
+              ? user.displayName!.trim()
+              : (user.email?.split('@').first ?? 'Miyelo Üyesi'));
+
       final newCat = CatModel(
         id: '',
         name: _nameController.text.trim(),
@@ -139,8 +162,9 @@ class _AddCatScreenState extends State<AddCatScreen> {
         isNeutered: _isNeutered,
         temperament: _selectedTemperament.toList(),
         description: _descriptionController.text.trim(),
-        photoUrls: _selectedPhotos.map((p) => p.path).toList(),
+        photoUrls: uploadedPhotoUrls,
         ownerId: user.uid,
+        ownerName: resolvedOwnerName,
         status: 'available',
         createdAt: DateTime.now(),
       );

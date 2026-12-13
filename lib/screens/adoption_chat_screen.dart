@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +52,8 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
   String? _resolvedAdopterId;
   String? _resolvedAdopterName;
   String? _resolvedCatName;
+  String? _resolvedOtherAccountName;
+  String? _resolvedOtherPhotoUrl;
   bool _isAlreadyAdopted = false;
 
   @override
@@ -60,66 +66,190 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
     _resolvedAdopterId = widget.adopterId;
     _resolvedAdopterName = widget.adopterName;
     _resolvedCatName = widget.catName;
+    if (widget.otherUserName.trim().isNotEmpty &&
+        widget.otherUserName.trim() != 'İlan Sahibi') {
+      _resolvedOtherAccountName = widget.otherUserName.trim();
+    }
     _hydrateChatMetadata();
   }
 
-  Future<void> _hydrateChatMetadata() async {
-    if (widget.chatId.trim().isEmpty) return;
+  Future<void> _hydrateOtherUserProfile(String targetUid) async {
+    final uid = targetUid.trim();
+    if (uid.isEmpty) return;
     try {
-      final chatSnap = await FirebaseFirestore.instance
-          .collection('adoption_chats')
-          .doc(widget.chatId)
+      final userSnap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
           .get();
+      if (!userSnap.exists || !mounted) return;
+      final data = userSnap.data() ?? const <String, dynamic>{};
+      final username = (data['username'] ?? '').toString().trim();
+      final fullName = (data['fullName'] ?? '').toString().trim();
+      final emailPrefix =
+          (data['email'] ?? '').toString().split('@').first.trim();
+      final photoUrl = (data['photoUrl'] ?? data['avatarUrl'] ?? '')
+          .toString()
+          .trim();
 
-      if (chatSnap.exists && mounted) {
-        final data = chatSnap.data() ?? const <String, dynamic>{};
-        setState(() {
-          if ((_resolvedRequestId ?? '').isEmpty) {
-            _resolvedRequestId = (data['requestId'] ?? '').toString();
-          }
-          if ((_resolvedCatId ?? '').isEmpty) {
-            _resolvedCatId = (data['catId'] ?? '').toString();
-          }
-          if ((_resolvedOwnerId ?? '').isEmpty) {
-            _resolvedOwnerId = (data['ownerId'] ?? '').toString();
-          }
-          if ((_resolvedAdopterId ?? '').isEmpty) {
-            _resolvedAdopterId = (data['adopterId'] ?? '').toString();
-          }
-          if ((_resolvedAdopterName ?? '').isEmpty) {
-            _resolvedAdopterName = (data['adopterName'] ?? '').toString();
-          }
-          if ((_resolvedCatName ?? '').isEmpty) {
-            _resolvedCatName = (data['catName'] ?? '').toString();
-          }
-        });
-      }
+      final accountLabel = username.isNotEmpty
+          ? '@$username'
+          : (fullName.isNotEmpty
+              ? fullName
+              : (emailPrefix.isNotEmpty ? emailPrefix : widget.otherUserName));
 
-      final catIdToCheck = (_resolvedCatId ?? '').trim();
-      if (catIdToCheck.isNotEmpty) {
-        final catSnap = await FirebaseFirestore.instance
-            .collection('cats')
-            .doc(catIdToCheck)
+      setState(() {
+        _resolvedOtherAccountName = accountLabel;
+        if (photoUrl.isNotEmpty) {
+          _resolvedOtherPhotoUrl = photoUrl;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _hydrateChatMetadata() async {
+    String otherUid = widget.otherUserId.trim();
+    if (widget.chatId.trim().isNotEmpty) {
+      try {
+        final chatSnap = await FirebaseFirestore.instance
+            .collection('adoption_chats')
+            .doc(widget.chatId)
             .get();
-        if (catSnap.exists && mounted) {
-          final catData = catSnap.data() ?? const <String, dynamic>{};
+
+        if (chatSnap.exists && mounted) {
+          final data = chatSnap.data() ?? const <String, dynamic>{};
           setState(() {
-            if ((_resolvedOwnerId ?? '').isEmpty) {
-              _resolvedOwnerId = (catData['ownerId'] ?? '').toString();
+            if ((_resolvedRequestId ?? '').isEmpty) {
+              _resolvedRequestId = (data['requestId'] ?? '').toString();
             }
-            if ((_resolvedCatPhotoUrl ?? '').isEmpty) {
-              _resolvedCatPhotoUrl = (catData['photoUrl'] ?? '').toString();
+            if ((_resolvedCatId ?? '').isEmpty) {
+              _resolvedCatId = (data['catId'] ?? '').toString();
+            }
+            if ((_resolvedOwnerId ?? '').isEmpty) {
+              _resolvedOwnerId = (data['ownerId'] ?? '').toString();
+            }
+            if ((_resolvedAdopterId ?? '').isEmpty) {
+              _resolvedAdopterId = (data['adopterId'] ?? '').toString();
+            }
+            if ((_resolvedAdopterName ?? '').isEmpty) {
+              _resolvedAdopterName = (data['adopterName'] ?? '').toString();
             }
             if ((_resolvedCatName ?? '').isEmpty) {
-              _resolvedCatName = (catData['name'] ?? '').toString();
+              _resolvedCatName = (data['catName'] ?? '').toString();
             }
-            _isAlreadyAdopted = (catData['status'] ?? '') == 'adopted';
           });
         }
-      }
-    } catch (_) {
-      // Sohbet meta verisi alınamazsa mevcut widget parametreleri korunur
+
+        final catIdToCheck = (_resolvedCatId ?? '').trim();
+        if (catIdToCheck.isNotEmpty) {
+          final catSnap = await FirebaseFirestore.instance
+              .collection('cats')
+              .doc(catIdToCheck)
+              .get();
+          if (catSnap.exists && mounted) {
+            final catData = catSnap.data() ?? const <String, dynamic>{};
+            setState(() {
+              if ((_resolvedOwnerId ?? '').isEmpty) {
+                _resolvedOwnerId = (catData['ownerId'] ?? '').toString();
+              }
+              if ((_resolvedCatPhotoUrl ?? '').isEmpty) {
+                _resolvedCatPhotoUrl = (catData['photoUrl'] ?? '').toString();
+              }
+              if ((_resolvedCatName ?? '').isEmpty) {
+                _resolvedCatName = (catData['name'] ?? '').toString();
+              }
+              _isAlreadyAdopted = (catData['status'] ?? '') == 'adopted';
+            });
+          }
+        }
+      } catch (_) {}
     }
+
+    final myId = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final ownerId = (_resolvedOwnerId ?? '').trim();
+    final adopterId = (_resolvedAdopterId ?? '').trim();
+    if (otherUid.isEmpty && myId.isNotEmpty) {
+      if (ownerId.isNotEmpty && ownerId != myId) {
+        otherUid = ownerId;
+      } else if (adopterId.isNotEmpty && adopterId != myId) {
+        otherUid = adopterId;
+      }
+    }
+    if (otherUid.isNotEmpty) {
+      await _hydrateOtherUserProfile(otherUid);
+    }
+  }
+
+  Uint8List? _tryDecodeBase64(String value) {
+    try {
+      final clean =
+          value.contains(',') ? value.split(',').last.trim() : value.trim();
+      if (clean.length < 40) return null;
+      return base64Decode(clean);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildOtherUserAvatar() {
+    final trimmed = (_resolvedOtherPhotoUrl ?? '').trim();
+    Widget child;
+
+    if (trimmed.isEmpty) {
+      child = const Icon(Icons.person, size: 18, color: AppTheme.deepPlum);
+    } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      child = Image.network(
+        trimmed,
+        width: 36,
+        height: 36,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.person, size: 18, color: AppTheme.deepPlum),
+      );
+    } else if (trimmed.startsWith('assets/')) {
+      child = Image.asset(
+        trimmed,
+        width: 36,
+        height: 36,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.person, size: 18, color: AppTheme.deepPlum),
+      );
+    } else if (File(trimmed).existsSync()) {
+      child = Image.file(
+        File(trimmed),
+        width: 36,
+        height: 36,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.person, size: 18, color: AppTheme.deepPlum),
+      );
+    } else {
+      final bytes = _tryDecodeBase64(trimmed);
+      if (bytes != null) {
+        child = Image.memory(
+          bytes,
+          width: 36,
+          height: 36,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) =>
+              const Icon(Icons.person, size: 18, color: AppTheme.deepPlum),
+        );
+      } else {
+        child = const Icon(Icons.person, size: 18, color: AppTheme.deepPlum);
+      }
+    }
+
+    return CircleAvatar(
+      radius: 18,
+      backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
+      child: ClipOval(
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Center(child: child),
+        ),
+      ),
+    );
   }
 
   @override
@@ -225,28 +355,25 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
     final ownerId = (_resolvedOwnerId ?? '').trim();
     final isOwner = ownerId.isNotEmpty && ownerId == myId;
     final catTitle = (_resolvedCatName ?? widget.catName).trim();
+    final displayAccountName = (_resolvedOtherAccountName ?? '').trim().isNotEmpty
+        ? _resolvedOtherAccountName!.trim()
+        : (widget.otherUserName.trim().isNotEmpty
+            ? widget.otherUserName.trim()
+            : 'Miyelo Üyesi');
 
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 4,
         title: Row(
           children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
-              child: const Icon(
-                Icons.pets,
-                size: 18,
-                color: AppTheme.deepPlum,
-              ),
-            ),
+            _buildOtherUserAvatar(),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    widget.otherUserName,
+                    displayAccountName,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15.5,

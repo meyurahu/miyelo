@@ -6,15 +6,20 @@ import 'package:flutter/material.dart';
 import '../models/cat_model.dart';
 import '../theme/app_theme.dart';
 import 'adoption_requests_screen.dart';
+import 'auth_screen.dart';
 
 class CatDetailScreen extends StatefulWidget {
   final CatModel cat;
   final VoidCallback onApplyPressed;
+  final bool isFavorite;
+  final VoidCallback? onToggleFavorite;
 
   const CatDetailScreen({
     super.key,
     required this.cat,
     required this.onApplyPressed,
+    this.isFavorite = false,
+    this.onToggleFavorite,
   });
 
   @override
@@ -24,11 +29,44 @@ class CatDetailScreen extends StatefulWidget {
 class _CatDetailScreenState extends State<CatDetailScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  late bool _isFavorite;
+
+  @override
+  void initState() {
+    super.initState();
+    _isFavorite = widget.isFavorite;
+  }
+
+  @override
+  void didUpdateWidget(covariant CatDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isFavorite != widget.isFavorite) {
+      _isFavorite = widget.isFavorite;
+    }
+  }
 
   @override
   void dispose() {
     _pageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _handleFavoriteTap() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('İlanları favorilemek için giriş yapmalısın.'),
+        ),
+      );
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const AuthScreen()),
+      );
+      return;
+    }
+
+    setState(() => _isFavorite = !_isFavorite);
+    widget.onToggleFavorite?.call();
   }
 
   Widget _buildSlideImage(String photoPath) {
@@ -86,6 +124,16 @@ class _CatDetailScreenState extends State<CatDetailScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(cat.name),
+        actions: [
+          IconButton(
+            tooltip: _isFavorite ? 'Favorilerden Çıkar' : 'Favorilere Ekle',
+            icon: Icon(
+              _isFavorite ? Icons.favorite : Icons.favorite_border,
+              color: _isFavorite ? Colors.redAccent : AppTheme.deepPlum,
+            ),
+            onPressed: _handleFavoriteTap,
+          ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(

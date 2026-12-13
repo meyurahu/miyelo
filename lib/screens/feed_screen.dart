@@ -10,6 +10,7 @@ import '../services/firestore_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
+import '../widgets/guest_gate_card.dart';
 
 class FeedScreen extends StatefulWidget {
   final UserModel? profile;
@@ -38,8 +39,7 @@ class _FeedScreenState extends State<FeedScreen> {
     super.dispose();
   }
 
-  String get _currentUserId =>
-      FirebaseAuth.instance.currentUser?.uid ?? 'guest_user';
+  String get _currentUserId => FirebaseAuth.instance.currentUser?.uid ?? '';
 
   String get _currentAuthorName {
     final fromProfile = widget.profile?.fullName.trim() ?? '';
@@ -47,6 +47,20 @@ class _FeedScreenState extends State<FeedScreen> {
     final email = FirebaseAuth.instance.currentUser?.email ?? '';
     if (email.contains('@')) return email.split('@').first;
     return 'Kedi Sever';
+  }
+
+  String _formatRelativeTime(DateTime dateTime) {
+    final diff = DateTime.now().difference(dateTime);
+
+    if (diff.inSeconds < 60) return 'Az önce';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} dk önce';
+    if (diff.inHours < 24) return '${diff.inHours} saat önce';
+    if (diff.inDays < 7) return '${diff.inDays} gün önce';
+
+    final day = dateTime.day.toString().padLeft(2, '0');
+    final month = dateTime.month.toString().padLeft(2, '0');
+    final year = dateTime.year.toString();
+    return '$day.$month.$year';
   }
 
   Future<void> _pickPostPhoto() async {
@@ -248,6 +262,13 @@ class _FeedScreenState extends State<FeedScreen> {
                     ),
                   ),
                 ),
+              Text(
+                ' • ${_formatRelativeTime(item.createdAt)}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppTheme.deepPlum.withValues(alpha: 0.55),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 4),
@@ -516,6 +537,16 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_currentUserId.isEmpty) {
+      return const GuestGateCard(
+        screenTitle: 'Pati Akışı',
+        cardTitle: 'Pati dünyasından en tatlı anlar burada!',
+        description:
+            'Diğer kedi severlerin günlük paylaşımlarını görmek, kendi minik dostunun fotoğraflarını paylaşmak ve sohbete katılmak için giriş yapmalısın.',
+        icon: Icons.pets_rounded,
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -642,6 +673,7 @@ class _FeedScreenState extends State<FeedScreen> {
               children: posts.map((post) {
                 final isLiked = post.likedBy.contains(_currentUserId);
                 final isOwnPost = post.authorId == _currentUserId;
+                final timeLabel = _formatRelativeTime(post.createdAt);
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -686,10 +718,20 @@ class _FeedScreenState extends State<FeedScreen> {
                                         ),
                                       ),
                                     ),
+                                    Text(
+                                      ' • $timeLabel',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppTheme.deepPlum
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
                                     if (post.isEdited)
                                       Padding(
                                         padding:
-                                            const EdgeInsets.only(left: 6),
+                                            const EdgeInsets.only(left: 4),
                                         child: Text(
                                           '• düzeltildi',
                                           style: TextStyle(

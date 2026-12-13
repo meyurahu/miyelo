@@ -7,6 +7,7 @@ import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
+import 'auth_screen.dart';
 import 'direct_chat_screen.dart';
 
 class UserProfileScreen extends StatefulWidget {
@@ -34,6 +35,75 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     final email = _authService.currentUser?.email ?? '';
     if (email.contains('@')) return email.split('@').first;
     return 'Miyelo Üyesi';
+  }
+
+  Widget _buildGuestView(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Kullanıcı Profili'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: AppTheme.pastelPink.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: AppTheme.pastelPink.withValues(alpha: 0.55),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 34,
+                    backgroundColor:
+                        AppTheme.pastelPink.withValues(alpha: 0.45),
+                    child: const Icon(
+                      Icons.person_outline,
+                      size: 34,
+                      color: AppTheme.deepPlum,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Kullanıcı Profilleri',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.deepPlum,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Diğer kedi severlerin profillerini, paylaşımlarını ve ilanlarını görmek; arkadaş eklemek ve mesajlaşmak için giriş yapmalısın.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.45,
+                      color: AppTheme.deepPlum.withValues(alpha: 0.8),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  ElevatedButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AuthScreen()),
+                      );
+                    },
+                    child: const Text('Giriş Yap'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildAvatar(String? photoUrl, {double radius = 34}) {
@@ -170,7 +240,12 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final myId = _currentUserId;
-    final isSelf = myId.isNotEmpty && myId == widget.targetUserId;
+
+    if (myId.isEmpty) {
+      return _buildGuestView(context);
+    }
+
+    final isSelf = myId == widget.targetUserId;
 
     return Scaffold(
       appBar: AppBar(
@@ -238,7 +313,7 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   color: AppTheme.deepPlum,
                 ),
               ),
-              if (!isSelf && myId.isNotEmpty) ...[
+              if (!isSelf) ...[
                 const SizedBox(height: 12),
                 StreamBuilder<List<String>>(
                   stream: _firestoreService.getFollowingIds(myId),

@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../models/user_model.dart';
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -15,6 +16,7 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final AuthService _authService = AuthService();
 
   final TextEditingController _loginIdentifierController =
       TextEditingController();
@@ -36,6 +38,25 @@ class _AuthScreenState extends State<AuthScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  String _formatAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-credential':
+      case 'wrong-password':
+      case 'user-not-found':
+        return 'Kullanıcı adı/e-posta veya şifre hatalı.';
+      case 'invalid-email':
+        return 'Geçerli bir e-posta adresi gir.';
+      case 'email-already-in-use':
+        return 'Bu e-posta adresi zaten kullanımda.';
+      case 'weak-password':
+        return 'Şifre en az 6 karakter olmalı.';
+      case 'too-many-requests':
+        return 'Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar dene.';
+      default:
+        return e.message ?? 'Giriş yapılamadı.';
+    }
   }
 
   Future<String?> _resolveEmailForLogin(String identifier) async {
@@ -95,15 +116,26 @@ class _AuthScreenState extends State<AuthScreen> {
         );
       }
 
-      await _auth.signInWithEmailAndPassword(
+      final credential = await _auth.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
+
+      if (credential.user != null) {
+        await _authService.ensureUserDocument(credential.user!);
+      }
+
+      if (!mounted) return;
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      }
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = e.message ?? 'Giriş yapılamadı.';
+        _errorMessage = _formatAuthError(e);
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Giriş sırasında hata oluştu: $e';
       });
@@ -123,7 +155,8 @@ class _AuthScreenState extends State<AuthScreen> {
 
     if (username.length < 3) {
       setState(() {
-        _errorMessage = 'Kullanıcı adı en az 3 karakter olmalı (harf, rakam, . veya _).';
+        _errorMessage =
+            'Kullanıcı adı en az 3 karakter olmalı (harf, rakam, . veya _).';
       });
       return;
     }
@@ -149,6 +182,7 @@ class _AuthScreenState extends State<AuthScreen> {
       final existingUsername =
           await _firestore.collection('usernames').doc(username).get();
       if (existingUsername.exists) {
+        if (!mounted) return;
         setState(() {
           _errorMessage = '@$username kullanıcı adı zaten alınmış.';
           _isLoading = false;
@@ -181,11 +215,18 @@ class _AuthScreenState extends State<AuthScreen> {
       await batch.commit();
 
       await cred.user?.updateDisplayName(username);
+
+      if (!mounted) return;
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      }
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = e.message ?? 'Kayıt oluşturulamadı.';
+        _errorMessage = _formatAuthError(e);
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = 'Kayıt sırasında hata oluştu: $e';
       });
@@ -199,23 +240,47 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: Navigator.of(context).canPop()
+          ? AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'miyelo',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.deepPlum,
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(24),
+                        child: Image.asset(
+                          'assets/images/miyelo_hero.png',
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => Container(
+                            decoration: BoxDecoration(
+                              color: AppTheme.pastelPink.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.pets,
+                              size: 56,
+                              color: AppTheme.deepPlum,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 20),
                 if (_errorMessage != null) ...[
                   Container(
                     padding: const EdgeInsets.all(12),

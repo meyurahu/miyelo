@@ -222,6 +222,106 @@ class FirestoreService {
     return _firestore.collection('cats').doc(catId).update({'status': status});
   }
 
+  Future<void> updateCatListing({
+    required String catId,
+    required String name,
+    required String breed,
+    required String gender,
+    required int ageMonths,
+    required String city,
+    required String district,
+    required String description,
+    required List<String> temperament,
+    required bool isVaccinated,
+    required bool isNeutered,
+  }) {
+    return _firestore.collection('cats').doc(catId).update({
+      'name': name.trim(),
+      'breed': breed.trim(),
+      'gender': gender.trim(),
+      'ageMonths': ageMonths,
+      'city': city.trim(),
+      'district': district.trim(),
+      'description': description.trim(),
+      'temperament': temperament,
+      'isVaccinated': isVaccinated,
+      'isNeutered': isNeutered,
+      'updatedAt': Timestamp.fromDate(DateTime.now()),
+    });
+  }
+
+  Future<void> deleteCatListing(String catId) async {
+    if (catId.trim().isEmpty) return;
+    await _firestore.collection('cats').doc(catId).delete();
+  }
+
+  // --- FAVORİ İLANLAR ---
+  Stream<Set<String>> getFavoriteCatIdsStream(String userId) {
+    if (userId.trim().isEmpty) {
+      return Stream.value(<String>{});
+    }
+    return _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('favorite_cats')
+        .snapshots()
+        .map((snap) => snap.docs.map((doc) => doc.id).toSet());
+  }
+
+  Future<void> toggleFavoriteCat({
+    required String userId,
+    required CatModel cat,
+    required bool isCurrentlyFavorite,
+  }) async {
+    if (userId.trim().isEmpty || cat.id.trim().isEmpty) return;
+    final favRef = _firestore
+        .collection('users')
+        .doc(userId)
+        .collection('favorite_cats')
+        .doc(cat.id);
+
+    if (isCurrentlyFavorite) {
+      await favRef.delete();
+    } else {
+      await favRef.set({
+        'catId': cat.id,
+        'catName': cat.name,
+        'city': cat.city,
+        'district': cat.district,
+        'createdAt': Timestamp.fromDate(DateTime.now()),
+      });
+    }
+  }
+
+  Stream<List<CatModel>> getFavoriteCatsStream(String userId) {
+    if (userId.trim().isEmpty) {
+      return Stream.value(const <CatModel>[]);
+    }
+    return getFavoriteCatIdsStream(userId).asyncMap((favIds) async {
+      if (favIds.isEmpty) return const <CatModel>[];
+
+      final cats = <CatModel>[];
+      final idList = favIds.toList();
+
+      for (var i = 0; i < idList.length; i += 10) {
+        final chunk = idList.sublist(
+          i,
+          i + 10 > idList.length ? idList.length : i + 10,
+        );
+        final snap = await _firestore
+            .collection('cats')
+            .where(FieldPath.documentId, whereIn: chunk)
+            .get();
+        for (final doc in snap.docs) {
+          cats.add(CatModel.fromFirestore(doc));
+        }
+      }
+
+      cats.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return cats;
+    });
+  }
+
   Future<String> submitAdoptionRequest(AdoptionRequestModel request) async {
     if (request.ownerId.isNotEmpty && request.ownerId == request.adopterId) {
       throw Exception('Kendi ilanına sahiplenme başvurusu yapamazsın.');
@@ -493,7 +593,7 @@ class FirestoreService {
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(postDoc);
       if (!snap.exists) return;
-      final data = snap.data()  ?? const {};
+      final data = snap.data() ?? const {};
       final likes = (data['likedBy'] is List)
           ? (data['likedBy'] as List).map((e) => e.toString()).toList()
           : <String>[];
@@ -554,7 +654,7 @@ class FirestoreService {
 
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(postDoc);
-      final data = snap.data()  ?? const {};
+      final data = snap.data() ?? const {};
       final currentCount = (data['commentCount'] is num)
           ? (data['commentCount'] as num).toInt()
           : 0;
@@ -620,7 +720,7 @@ class FirestoreService {
     await _firestore.runTransaction((tx) async {
       final snap = await tx.get(commentRef);
       if (!snap.exists) return;
-      final data = snap.data()  ?? const {};
+      final data = snap.data() ?? const {};
       final likes = (data['likedBy'] is List)
           ? (data['likedBy'] as List).map((e) => e.toString()).toList()
           : <String>[];

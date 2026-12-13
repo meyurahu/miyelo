@@ -1,3 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -21,6 +26,10 @@ class AdoptionRequestsScreen extends StatefulWidget {
 class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final Set<String> _processingIds = <String>{};
+  final Map<String, String> _catPhotoCache = <String, String>{};
+  final Set<String> _loadingCatPhotos = <String>{};
+  final Map<String, String> _userLabelCache = <String, String>{};
+  final Set<String> _loadingUserLabels = <String>{};
 
   late final String _userId;
   late final Stream<List<AdoptionRequestModel>> _incomingStream;
@@ -37,6 +46,161 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
       _incomingStream = const Stream.empty();
       _myRequestsStream = const Stream.empty();
     }
+  }
+
+  String _extractCatPhoto(Map<String, dynamic> data) {
+    final lists = [
+      data['photoUrls'],
+      data['photos'],
+      data['images'],
+    ];
+    for (final rawList in lists) {
+      if (rawList is List) {
+        for (final item in rawList) {
+          final s = (item ?? '').toString().trim();
+          if (s.isNotEmpty) return s;
+        }
+      }
+    }
+    for (final key in ['photoUrl', 'imageUrl', 'coverUrl']) {
+      final s = (data[key] ?? '').toString().trim();
+      if (s.isNotEmpty) return s;
+    }
+    return '';
+  }
+
+  String _resolveCatPhoto(AdoptionRequestModel req) {
+    final direct = req.catPhotoUrl.trim();
+    if (direct.isNotEmpty) return direct;
+
+    final cached = _catPhotoCache[req.catId];
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    if (req.catId.trim().isNotEmpty && !_loadingCatPhotos.contains(req.catId)) {
+      _loadingCatPhotos.add(req.catId);
+      FirebaseFirestore.instance
+          .collection('cats')
+          .doc(req.catId.trim())
+          .get()
+          .then((snap) {
+        _loadingCatPhotos.remove(req.catId);
+        if (!mounted || !snap.exists) return;
+        final url = _extractCatPhoto(snap.data() ?? const <String, dynamic>{});
+        if (url.isNotEmpty) {
+          setState(() => _catPhotoCache[req.catId] = url);
+        }
+      }).catchError((_) {
+        _loadingCatPhotos.remove(req.catId);
+      });
+    }
+
+    return '';
+  }
+
+  String _resolveUserAccountLabel(String uid, {String fallback = 'Miyelo Üyesi'}) {
+    final cleanUid = uid.trim();
+    if (cleanUid.isEmpty) return fallback;
+
+    final cached = _userLabelCache[cleanUid];
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    if (!_loadingUserLabels.contains(cleanUid)) {
+      _loadingUserLabels.add(cleanUid);
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(cleanUid)
+          .get()
+          .then((snap) {
+        _loadingUserLabels.remove(cleanUid);
+        if (!mounted || !snap.exists) return;
+        final data = snap.data() ?? const <String, dynamic>{};
+        final username = (data['username'] ?? '').toString().trim();
+        final fullName = (data['fullName'] ?? '').toString().trim();
+        final emailPrefix = (data['email'] ?? '').toString().split('@').first.trim();
+        final label = username.isNotEmpty
+            ? '@$username'
+            : (fullName.isNotEmpty
+                ? fullName
+                : (emailPrefix.isNotEmpty ? emailPrefix : fallback));
+        setState(() => _userLabelCache[cleanUid] = label);
+      }).catchError((_) {
+        _loadingUserLabels.remove(cleanUid);
+      });
+    }
+
+    return fallback;
+  }
+
+  Uint8List? _tryDecodeBase64(String value) {
+    try {
+      final clean = value.contains(',') ? value.split(',').last.trim() : value.trim();
+      if (clean.length < 40) return null;
+      return base64Decode(clean);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildCatAvatar(String photoSource) {
+    final trimmed = photoSource.trim();
+    Widget child;
+
+    if (trimmed.isEmpty) {
+      child = const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20);
+    } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      child = Image.network(
+        trimmed,
+        width: 44,
+        height: 44,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20),
+      );
+    } else if (trimmed.startsWith('assets/')) {
+      child = Image.asset(
+        trimmed,
+        width: 44,
+        height: 44,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20),
+      );
+    } else if (File(trimmed).existsSync()) {
+      child = Image.file(
+        File(trimmed),
+        width: 44,
+        height: 44,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20),
+      );
+    } else {
+      final bytes = _tryDecodeBase64(trimmed);
+      if (bytes != null) {
+        child = Image.memory(
+          bytes,
+          width: 44,
+          height: 44,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) =>
+              const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20),
+        );
+      } else {
+        child = const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20);
+      }
+    }
+
+    return CircleAvatar(
+      radius: 22,
+      backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
+      child: ClipOval(
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(child: child),
+        ),
+      ),
+    );
   }
 
   String _statusLabel(String status) {
@@ -111,7 +275,15 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
       adopterId: req.adopterId,
     );
     final otherUserId = isIncoming ? req.adopterId : req.ownerId;
-    final otherUserName = isIncoming ? req.adopterName : 'İlan Sahibi';
+    final otherUserName = isIncoming
+        ? _resolveUserAccountLabel(
+            req.adopterId,
+            fallback: req.adopterName.trim().isEmpty
+                ? 'Miyelo Üyesi'
+                : req.adopterName.trim(),
+          )
+        : _resolveUserAccountLabel(req.ownerId, fallback: 'Miyelo Üyesi');
+    final catPhotoUrl = _resolveCatPhoto(req);
 
     return Card(
       color: Colors.white,
@@ -124,11 +296,7 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
-                  child: const Icon(Icons.pets, color: AppTheme.deepPlum),
-                ),
+                _buildCatAvatar(catPhotoUrl),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -144,8 +312,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                       ),
                       Text(
                         isIncoming
-                            ? 'Başvuran: ${req.adopterName}'
-                            : 'Durum: ${_statusLabel(req.status)}',
+                            ? 'Başvuran: $otherUserName'
+                            : 'İlan Sahibi: $otherUserName • ${_statusLabel(req.status)}',
                         style: TextStyle(
                           fontSize: 13,
                           color: AppTheme.deepPlum.withValues(alpha: 0.75),
@@ -197,7 +365,7 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                                 catName: req.catName,
                                 requestId: req.id,
                                 catId: req.catId,
-                                catPhotoUrl: req.catPhotoUrl,
+                                catPhotoUrl: catPhotoUrl,
                                 ownerId: req.ownerId,
                                 adopterId: req.adopterId,
                                 adopterName: req.adopterName,

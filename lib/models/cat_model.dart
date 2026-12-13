@@ -14,6 +14,7 @@ class CatModel {
   final String description;
   final List<String> photoUrls;
   final String ownerId;
+  final String ownerName;
   final String status; // 'available', 'pending', 'adopted'
   final DateTime createdAt;
 
@@ -31,6 +32,7 @@ class CatModel {
     required this.description,
     required this.photoUrls,
     required this.ownerId,
+    this.ownerName = '',
     this.status = 'available',
     required this.createdAt,
   });
@@ -51,6 +53,7 @@ class CatModel {
       description: data['description'] as String? ?? '',
       photoUrls: List<String>.from(data['photoUrls'] ?? const []),
       ownerId: data['ownerId'] as String? ?? '',
+      ownerName: (data['ownerName'] as String? ?? '').trim(),
       status: data['status'] as String? ?? 'available',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
     );
@@ -70,6 +73,7 @@ class CatModel {
       'description': description,
       'photoUrls': photoUrls,
       'ownerId': ownerId,
+      if (ownerName.trim().isNotEmpty) 'ownerName': ownerName.trim(),
       'status': status,
       'createdAt': Timestamp.fromDate(createdAt),
     };

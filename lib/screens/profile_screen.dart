@@ -15,6 +15,7 @@ import '../services/firestore_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
+import '../widgets/guest_gate_card.dart';
 import 'adoption_requests_screen.dart';
 import 'cat_detail_screen.dart';
 import 'direct_chat_screen.dart';
@@ -102,7 +103,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Uint8List? _tryDecodeBase64Image(String value) {
     try {
-      final clean = value.contains(',') ? value.split(',').last.trim() : value.trim();
+      final clean =
+          value.contains(',') ? value.split(',').last.trim() : value.trim();
       if (clean.length < 40) return null;
       return base64Decode(clean);
     } catch (_) {
@@ -1964,6 +1966,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget build(BuildContext context) {
     final currentUser = _authService.currentUser;
     final userId = _currentUserId;
+
+    if (userId.isEmpty) {
+      return const GuestGateCard(
+        screenTitle: 'Profilim',
+        cardTitle: 'Senin ve patili dostlarının alanı!',
+        description:
+            'Kendi ilanlarını yayınlamak, sahiplenme başvurularını yönetmek ve diğer hayvan severlerle mesajlaşmak için giriş yap.',
+        icon: Icons.person_rounded,
+      );
+    }
 
     final usernameText = '@$_currentUsername';
     final fullNameText = (widget.profile?.fullName.trim().isNotEmpty ?? false)
