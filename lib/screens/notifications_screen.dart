@@ -8,7 +8,9 @@ import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
 import '../widgets/guest_gate_card.dart';
+import 'adoption_requests_screen.dart';
 import 'direct_chat_screen.dart';
+import 'followup_checks_screen.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
@@ -59,10 +61,7 @@ class NotificationsScreen extends StatelessWidget {
   }
 
   bool _isChatNotification(String type) {
-    return type == 'adoption_request' ||
-        type == 'adoption_message' ||
-        type == 'adoption_approved' ||
-        type == 'direct_message';
+    return type == 'adoption_message' || type == 'direct_message';
   }
 
   bool _isPostCommentNotification(String type) {
@@ -77,6 +76,31 @@ class NotificationsScreen extends StatelessWidget {
     if (value is DateTime) return value;
     if (value is String) return DateTime.tryParse(value) ?? DateTime.now();
     return DateTime.now();
+  }
+
+  Future<void> _markAllAsRead(
+    BuildContext context,
+    FirestoreService firestoreService,
+    String userId,
+    List<QueryDocumentSnapshot> unreadDocs,
+  ) async {
+    if (unreadDocs.isEmpty) return;
+    try {
+      final batch = FirebaseFirestore.instance.batch();
+      for (final doc in unreadDocs) {
+        batch.update(doc.reference, {'isRead': true});
+      }
+      await batch.commit();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tüm bildirimler okundu işaretlendi.')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('İşlem tamamlanamadı: $e')),
+      );
+    }
   }
 
   Future<void> _openPostCommentsFromNotification(
@@ -530,150 +554,210 @@ class NotificationsScreen extends StatelessWidget {
               );
             }
 
-            return ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: docs.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) {
-                final doc = docs[index];
-                final data = doc.data() as Map<String, dynamic>? ?? const {};
-                final type = (data['type'] ?? 'comment').toString();
-                final fromUserId = (data['fromUserId'] ?? '').toString();
-                final rawFromName =
-                    (data['fromUserName'] ?? 'miyelo_uye').toString();
-                final commentText = (data['commentText'] ?? '').toString();
-                final catName = (data['catName'] ?? '').toString();
-                final postId = (data['postId'] ?? '').toString();
-                final isRead = data['isRead'] == true;
-                final actionLabel = _actionTextForType(type, catName);
+            final unreadDocs = docs.where((doc) {
+              final data = doc.data() as Map<String, dynamic>? ?? const {};
+              return data['isRead'] != true;
+            }).toList();
 
-                return Card(
-                  color: isRead
-                      ? null
-                      : AppTheme.pastelPink.withValues(alpha: 0.16),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 8,
-                    ),
-                    onTap: () async {
-                      if (!isRead) {
-                        await firestoreService.markNotificationRead(
-                          userId,
-                          doc.id,
-                        );
-                      }
-                      if (!context.mounted) return;
-
-                      final canonicalUsername = await resolveCanonicalUsername(
-                        fromUserId,
-                        fallbackName: rawFromName,
-                      );
-                      if (!context.mounted) return;
-
-                      if (_isPostCommentNotification(type)) {
-                        await _openPostCommentsFromNotification(
-                          context,
-                          firestoreService: firestoreService,
-                          currentUserId: userId,
-                          postId: postId,
-                          fallbackAuthorId: fromUserId,
-                          fallbackAuthorUsername: canonicalUsername,
-                        );
-                        return;
-                      }
-
-                      if (_isChatNotification(type) && fromUserId.isNotEmpty) {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => DirectChatScreen(
-                              recipientId: fromUserId,
-                              recipientName: canonicalUsername,
-                            ),
-                          ),
-                        );
-                      } else if (fromUserId.isNotEmpty) {
-                        await openUserProfileScreen(
-                          context,
-                          targetUserId: fromUserId,
-                          targetUserName: canonicalUsername,
-                        );
-                      }
-                    },
-                    leading: GestureDetector(
-                      onTap: fromUserId.isEmpty
-                          ? null
-                          : () => openUserProfileScreen(
-                                context,
-                                targetUserId: fromUserId,
-                                targetUserName: rawFromName,
-                              ),
-                      child: CircleAvatar(
-                        radius: 20,
-                        backgroundColor:
-                            AppTheme.pastelPink.withValues(alpha: 0.35),
-                        child: Icon(
-                          _iconForType(type),
-                          color: AppTheme.deepPlum,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                    title: Row(
+            return Column(
+              children: [
+                if (unreadDocs.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        if (fromUserId.isNotEmpty)
-                          Flexible(
-                            child: clickableUserName(
-                              context: context,
-                              userId: fromUserId,
-                              userName: rawFromName,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: AppTheme.deepPlum,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
+                        Text(
+                          '${unreadDocs.length} okunmamış bildirim',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.deepPlum.withValues(alpha: 0.75),
                           ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            actionLabel,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w500,
-                              fontSize: 14,
-                              color: AppTheme.deepPlum,
-                            ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _markAllAsRead(
+                            context,
+                            firestoreService,
+                            userId,
+                            unreadDocs,
                           ),
+                          icon: const Icon(Icons.done_all, size: 18),
+                          label: const Text('Tümünü Okundu İşaretle'),
                         ),
                       ],
                     ),
-                    subtitle: commentText.isNotEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              commentText,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color:
-                                    AppTheme.deepPlum.withValues(alpha: 0.78),
+                  ),
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: docs.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final doc = docs[index];
+                      final data = doc.data() as Map<String, dynamic>? ?? const {};
+                      final type = (data['type'] ?? 'comment').toString();
+                      final fromUserId = (data['fromUserId'] ?? '').toString();
+                      final rawFromName =
+                          (data['fromUserName'] ?? 'miyelo_uye').toString();
+                      final commentText = (data['commentText'] ?? '').toString();
+                      final catName = (data['catName'] ?? '').toString();
+                      final postId = (data['postId'] ?? '').toString();
+                      final isRead = data['isRead'] == true;
+                      final actionLabel = _actionTextForType(type, catName);
+
+                      return Card(
+                        color: isRead
+                            ? null
+                            : AppTheme.pastelPink.withValues(alpha: 0.16),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          onTap: () async {
+                            if (!isRead) {
+                              await firestoreService.markNotificationRead(
+                                userId,
+                                doc.id,
+                              );
+                            }
+                            if (!context.mounted) return;
+
+                            if (type == 'adoption_request') {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const AdoptionRequestsScreen(
+                                    initialTabIndex: 0,
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+
+                            if (type == 'adoption_approved') {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const FollowupChecksScreen(),
+                                ),
+                              );
+                              return;
+                            }
+
+                            final canonicalUsername =
+                                await resolveCanonicalUsername(
+                              fromUserId,
+                              fallbackName: rawFromName,
+                            );
+                            if (!context.mounted) return;
+
+                            if (_isPostCommentNotification(type)) {
+                              await _openPostCommentsFromNotification(
+                                context,
+                                firestoreService: firestoreService,
+                                currentUserId: userId,
+                                postId: postId,
+                                fallbackAuthorId: fromUserId,
+                                fallbackAuthorUsername: canonicalUsername,
+                              );
+                              return;
+                            }
+
+                            if (_isChatNotification(type) &&
+                                fromUserId.isNotEmpty) {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => DirectChatScreen(
+                                    recipientId: fromUserId,
+                                    recipientName: canonicalUsername,
+                                  ),
+                                ),
+                              );
+                            } else if (fromUserId.isNotEmpty) {
+                              await openUserProfileScreen(
+                                context,
+                                targetUserId: fromUserId,
+                                targetUserName: canonicalUsername,
+                              );
+                            }
+                          },
+                          leading: GestureDetector(
+                            onTap: fromUserId.isEmpty
+                                ? null
+                                : () => openUserProfileScreen(
+                                      context,
+                                      targetUserId: fromUserId,
+                                      targetUserName: rawFromName,
+                                    ),
+                            child: CircleAvatar(
+                              radius: 20,
+                              backgroundColor:
+                                  AppTheme.pastelPink.withValues(alpha: 0.35),
+                              child: Icon(
+                                _iconForType(type),
+                                color: AppTheme.deepPlum,
+                                size: 20,
                               ),
                             ),
-                          )
-                        : null,
-                    trailing: isRead
-                        ? null
-                        : TextButton(
-                            onPressed: () => firestoreService
-                                .markNotificationRead(userId, doc.id),
-                            child: const Text('Okundu'),
                           ),
+                          title: Row(
+                            children: [
+                              if (fromUserId.isNotEmpty)
+                                Flexible(
+                                  child: clickableUserName(
+                                    context: context,
+                                    userId: fromUserId,
+                                    userName: rawFromName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14,
+                                      color: AppTheme.deepPlum,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  actionLabel,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: 14,
+                                    color: AppTheme.deepPlum,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: commentText.isNotEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    commentText,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: AppTheme.deepPlum
+                                          .withValues(alpha: 0.78),
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          trailing: isRead
+                              ? null
+                              : TextButton(
+                                  onPressed: () => firestoreService
+                                      .markNotificationRead(userId, doc.id),
+                                  child: const Text('Okundu'),
+                                ),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
+                ),
+              ],
             );
           },
         );

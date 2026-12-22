@@ -60,10 +60,7 @@ class FirestoreService {
     required String userId,
   }) async {
     if (chatId.trim().isEmpty || userId.trim().isEmpty) return;
-    await _firestore
-        .collection('direct_chats')
-        .doc(chatId)
-        .set(
+    await _firestore.collection('direct_chats').doc(chatId).set(
       {
         'unreadBy': FieldValue.arrayRemove([userId]),
       },
@@ -252,7 +249,26 @@ class FirestoreService {
 
   Future<void> deleteCatListing(String catId) async {
     if (catId.trim().isEmpty) return;
-    await _firestore.collection('cats').doc(catId).delete();
+    final batch = _firestore.batch();
+    final catRef = _firestore.collection('cats').doc(catId.trim());
+    batch.delete(catRef);
+
+    // Bu ilana ait bekleyen başvuruları "İlandan Kalktı" olarak işaretle
+    final requestsSnap = await _firestore
+        .collection('adoption_requests')
+        .where('catId', isEqualTo: catId.trim())
+        .where('status', isEqualTo: 'pending')
+        .get();
+
+    final now = Timestamp.fromDate(DateTime.now());
+    for (final doc in requestsSnap.docs) {
+      batch.update(doc.reference, {
+        'status': 'listing_deleted',
+        'updatedAt': now,
+      });
+    }
+
+    await batch.commit();
   }
 
   // --- FAVORİ İLANLAR ---
@@ -513,13 +529,14 @@ class FirestoreService {
     return _firestore
         .collection('followup_checks')
         .where('adopterId', isEqualTo: adopterId)
-        .orderBy('dueDate', descending: false)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => FollowupCheckModel.fromFirestore(doc))
-              .toList(),
-        );
+        .map((snapshot) {
+      final list = snapshot.docs
+          .map((doc) => FollowupCheckModel.fromFirestore(doc))
+          .toList();
+      list.sort((a, b) => a.dueDate.compareTo(b.dueDate));
+      return list;
+    });
   }
 
   Future<void> submitFollowupReport({
@@ -570,14 +587,47 @@ class FirestoreService {
   }
 
   Future<void> deletePost(String postId) async {
+    if (postId.trim().isEmpty) return;
     final postRef = _firestore.collection('posts').doc(postId);
-    final commentsSnap = await postRef.collection('comments').get();
-    final batch = _firestore.batch();
-    for (final doc in commentsSnap.docs) {
-      batch.delete(doc.reference);
+
+    // Önce ana gönderiyi sil
+    await postRef.delete();
+
+    // Alt yorumları temizlemeyi dene (yetki hatası verirse gönderi silinmiş kalır)
+    try {
+      final commentsSnap = await postRef.collection('comments').get();
+      if (commentsSnap.docs.isNotEmpty) {
+        final batch = _firestore.batch();
+        for (final doc in commentsSnap.docs) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      }
+    } catch (_) {
+      // Yorum silme kuralı engellerse sessizce geç
     }
-    batch.delete(postRef);
-    await batch.commit();
+  }
+
+  Future<void> deleteComment(String postId, String commentId) async {
+    if (postId.trim().isEmpty || commentId.trim().isEmpty) return;
+
+    final postRef = _firestore.collection('posts').doc(postId);
+    final commentRef = postRef.collection('comments').doc(commentId);
+
+    await _firestore.runTransaction((tx) async {
+      final postSnap = await tx.get(postRef);
+      if (!postSnap.exists) return;
+
+      final data = postSnap.data() ?? const {};
+      final currentCount = (data['commentCount'] is num)
+          ? (data['commentCount'] as num).toInt()
+          : 0;
+
+      tx.delete(commentRef);
+      tx.update(postRef, {
+        'commentCount': currentCount > 0 ? currentCount - 1 : 0,
+      });
+    });
   }
 
   Future<void> toggleLike(

@@ -163,11 +163,18 @@ class _FeedScreenState extends State<FeedScreen> {
     );
 
     if (updated == null || updated == post.caption) return;
-    await _firestoreService.updatePostCaption(post.id, updated);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Gönderi güncellendi.')),
-    );
+    try {
+      await _firestoreService.updatePostCaption(post.id, updated);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gönderi güncellendi.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gönderi güncellenemedi: $e')),
+      );
+    }
   }
 
   Future<void> _confirmDeletePost(PostModel post) async {
@@ -195,21 +202,31 @@ class _FeedScreenState extends State<FeedScreen> {
     );
 
     if (confirmed != true) return;
-    await _firestoreService.deletePost(post.id);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Gönderi silindi.')),
-    );
+    try {
+      await _firestoreService.deletePost(post.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Gönderi silindi.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gönderi silinemedi: $e')),
+      );
+    }
   }
 
   Widget _buildCommentCard(
     BuildContext sheetContext,
     PostCommentModel item,
     String postId,
+    String postOwnerId,
     void Function(PostCommentModel) onReplySelected,
   ) {
     final isReply = item.replyToAuthorName.trim().isNotEmpty;
     final isCommentLiked = item.likedBy.contains(_currentUserId);
+    final canDelete =
+        item.authorId == _currentUserId || postOwnerId == _currentUserId;
 
     return Container(
       margin: EdgeInsets.only(left: isReply ? 28 : 0),
@@ -316,6 +333,54 @@ class _FeedScreenState extends State<FeedScreen> {
                   ),
                 ),
               ),
+              if (canDelete) ...[
+                const SizedBox(width: 16),
+                InkWell(
+                  onTap: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('Yorumu Sil'),
+                        content: const Text(
+                          'Bu yorumu silmek istediğine emin misin?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, false),
+                            child: const Text('Vazgeç'),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, true),
+                            child: const Text(
+                              'Sil',
+                              style: TextStyle(color: Colors.redAccent),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirm != true) return;
+                    try {
+                      await _firestoreService.deleteComment(postId, item.id);
+                    } catch (e) {
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Yorum silinemedi: $e')),
+                      );
+                    }
+                  },
+                  child: const Text(
+                    'Sil',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.redAccent,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -403,6 +468,7 @@ class _FeedScreenState extends State<FeedScreen> {
                                 sheetContext,
                                 item,
                                 post.id,
+                                post.authorId,
                                 (targetComment) {
                                   setSheetState(
                                     () => replyingToComment = targetComment,
@@ -510,12 +576,17 @@ class _FeedScreenState extends State<FeedScreen> {
     if (isNetwork) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(14),
-        child: Image.network(
-          trimmed,
+        child: Container(
           width: double.infinity,
-          height: 230,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          height: 300,
+          color: AppTheme.creamBackground,
+          child: Image.network(
+            trimmed,
+            width: double.infinity,
+            height: 300,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
         ),
       );
     }
@@ -525,12 +596,17 @@ class _FeedScreenState extends State<FeedScreen> {
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
-      child: Image.file(
-        file,
+      child: Container(
         width: double.infinity,
-        height: 230,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        height: 300,
+        color: AppTheme.creamBackground,
+        child: Image.file(
+          file,
+          width: double.infinity,
+          height: 300,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -571,11 +647,16 @@ class _FeedScreenState extends State<FeedScreen> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: Image.file(
-                          File(_pickedPhoto!.path),
+                        child: Container(
                           width: double.infinity,
-                          height: 170,
-                          fit: BoxFit.cover,
+                          height: 200,
+                          color: AppTheme.creamBackground,
+                          child: Image.file(
+                            File(_pickedPhoto!.path),
+                            width: double.infinity,
+                            height: 200,
+                            fit: BoxFit.contain,
+                          ),
                         ),
                       ),
                       Positioned(

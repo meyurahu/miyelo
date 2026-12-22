@@ -27,7 +27,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
   final FirestoreService _firestoreService = FirestoreService();
   final Set<String> _processingIds = <String>{};
   final Map<String, String> _catPhotoCache = <String, String>{};
-  final Set<String> _loadingCatPhotos = <String>{};
+  final Map<String, bool> _catExistsCache = <String, bool>{};
+  final Set<String> _loadingCatMeta = <String>{};
   final Map<String, String> _userLabelCache = <String, String>{};
   final Set<String> _loadingUserLabels = <String>{};
 
@@ -69,35 +70,55 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
     return '';
   }
 
-  String _resolveCatPhoto(AdoptionRequestModel req) {
-    final direct = req.catPhotoUrl.trim();
-    if (direct.isNotEmpty) return direct;
-
-    final cached = _catPhotoCache[req.catId];
-    if (cached != null && cached.isNotEmpty) return cached;
-
-    if (req.catId.trim().isNotEmpty && !_loadingCatPhotos.contains(req.catId)) {
-      _loadingCatPhotos.add(req.catId);
-      FirebaseFirestore.instance
-          .collection('cats')
-          .doc(req.catId.trim())
-          .get()
-          .then((snap) {
-        _loadingCatPhotos.remove(req.catId);
-        if (!mounted || !snap.exists) return;
-        final url = _extractCatPhoto(snap.data() ?? const <String, dynamic>{});
-        if (url.isNotEmpty) {
-          setState(() => _catPhotoCache[req.catId] = url);
-        }
-      }).catchError((_) {
-        _loadingCatPhotos.remove(req.catId);
-      });
+  void _ensureCatMetaLoaded(String catId) {
+    final cleanId = catId.trim();
+    if (cleanId.isEmpty ||
+        _catExistsCache.containsKey(cleanId) ||
+        _loadingCatMeta.contains(cleanId)) {
+      return;
     }
 
-    return '';
+    _loadingCatMeta.add(cleanId);
+    FirebaseFirestore.instance
+        .collection('cats')
+        .doc(cleanId)
+        .get()
+        .then((snap) {
+      _loadingCatMeta.remove(cleanId);
+      if (!mounted) return;
+      setState(() {
+        _catExistsCache[cleanId] = snap.exists;
+        if (snap.exists) {
+          final url =
+              _extractCatPhoto(snap.data() ?? const <String, dynamic>{});
+          if (url.isNotEmpty) {
+            _catPhotoCache[cleanId] = url;
+          }
+        }
+      });
+    }).catchError((_) {
+      _loadingCatMeta.remove(cleanId);
+    });
   }
 
-  String _resolveUserAccountLabel(String uid, {String fallback = 'Miyelo Üyesi'}) {
+  String _resolveCatPhoto(AdoptionRequestModel req) {
+    _ensureCatMetaLoaded(req.catId);
+    final direct = req.catPhotoUrl.trim();
+    if (direct.isNotEmpty) return direct;
+    return _catPhotoCache[req.catId.trim()] ?? '';
+  }
+
+  String _resolveEffectiveStatus(AdoptionRequestModel req) {
+    if (req.status == 'listing_deleted') return 'listing_deleted';
+    final exists = _catExistsCache[req.catId.trim()];
+    if (exists == false) return 'listing_deleted';
+    return req.status;
+  }
+
+  String _resolveUserAccountLabel(
+    String uid, {
+    String fallback = 'Miyelo Üyesi',
+  }) {
     final cleanUid = uid.trim();
     if (cleanUid.isEmpty) return fallback;
 
@@ -116,7 +137,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
         final data = snap.data() ?? const <String, dynamic>{};
         final username = (data['username'] ?? '').toString().trim();
         final fullName = (data['fullName'] ?? '').toString().trim();
-        final emailPrefix = (data['email'] ?? '').toString().split('@').first.trim();
+        final emailPrefix =
+            (data['email'] ?? '').toString().split('@').first.trim();
         final label = username.isNotEmpty
             ? '@$username'
             : (fullName.isNotEmpty
@@ -133,7 +155,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
 
   Uint8List? _tryDecodeBase64(String value) {
     try {
-      final clean = value.contains(',') ? value.split(',').last.trim() : value.trim();
+      final clean =
+          value.contains(',') ? value.split(',').last.trim() : value.trim();
       if (clean.length < 40) return null;
       return base64Decode(clean);
     } catch (_) {
@@ -147,7 +170,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
 
     if (trimmed.isEmpty) {
       child = const Icon(Icons.pets, color: AppTheme.deepPlum, size: 20);
-    } else if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    } else if (trimmed.startsWith('http://') ||
+        trimmed.startsWith('https://')) {
       child = Image.network(
         trimmed,
         width: 44,
@@ -209,6 +233,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
         return 'Onaylandı';
       case 'rejected':
         return 'Reddedildi';
+      case 'listing_deleted':
+        return 'İlandan Kalktı';
       case 'pending':
       default:
         return 'Bekliyor';
@@ -221,6 +247,8 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
         return Colors.green.shade700;
       case 'rejected':
         return Colors.redAccent;
+      case 'listing_deleted':
+        return Colors.grey.shade700;
       case 'pending':
       default:
         return AppTheme.deepPlum;
@@ -284,9 +312,11 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
           )
         : _resolveUserAccountLabel(req.ownerId, fallback: 'Miyelo Üyesi');
     final catPhotoUrl = _resolveCatPhoto(req);
+    final effectiveStatus = _resolveEffectiveStatus(req);
+    final isListingDeleted = effectiveStatus == 'listing_deleted';
 
     return Card(
-      color: Colors.white,
+      color: isListingDeleted ? Colors.grey.shade50 : Colors.white,
       elevation: 1,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
@@ -304,16 +334,18 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                     children: [
                       Text(
                         req.catName.isEmpty ? 'Kedi İlanı' : req.catName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15.5,
-                          color: AppTheme.deepPlum,
+                          color: isListingDeleted
+                              ? Colors.grey.shade700
+                              : AppTheme.deepPlum,
                         ),
                       ),
                       Text(
                         isIncoming
                             ? 'Başvuran: $otherUserName'
-                            : 'İlan Sahibi: $otherUserName • ${_statusLabel(req.status)}',
+                            : 'İlan Sahibi: $otherUserName • ${_statusLabel(effectiveStatus)}',
                         style: TextStyle(
                           fontSize: 13,
                           color: AppTheme.deepPlum.withValues(alpha: 0.75),
@@ -328,15 +360,16 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: _statusColor(req.status).withValues(alpha: 0.14),
+                    color:
+                        _statusColor(effectiveStatus).withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    _statusLabel(req.status),
+                    _statusLabel(effectiveStatus),
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: _statusColor(req.status),
+                      color: _statusColor(effectiveStatus),
                     ),
                   ),
                 ),
@@ -376,7 +409,7 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                   icon: const Icon(Icons.chat_bubble_outline, size: 17),
                   label: const Text('Sohbet'),
                 ),
-                if (isIncoming && req.status == 'pending') ...[
+                if (isIncoming && effectiveStatus == 'pending') ...[
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton(

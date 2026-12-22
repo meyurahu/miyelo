@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../models/post_model.dart';
@@ -7,6 +8,7 @@ import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/user_profile_navigation.dart';
 import 'auth_screen.dart';
 import 'direct_chat_screen.dart';
 
@@ -35,6 +37,117 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     final email = _authService.currentUser?.email ?? '';
     if (email.contains('@')) return email.split('@').first;
     return 'Miyelo Üyesi';
+  }
+
+  Future<void> _openFollowListSheet({
+    required String title,
+    required List<String> userIds,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: SizedBox(
+            height: 420,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(sheetContext),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: userIds.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Bu listede henüz kimse yok.',
+                            style: TextStyle(
+                              color: AppTheme.deepPlum.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: userIds.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final uid = userIds[index];
+                            return FutureBuilder<UserModel?>(
+                              future: _authService.getUserProfileById(uid),
+                              builder: (context, snap) {
+                                final u = snap.data;
+                                final username =
+                                    u?.effectiveUsername.trim() ?? 'miyelo_uye';
+                                final fullName =
+                                    (u?.fullName.trim().isNotEmpty ?? false)
+                                        ? u!.fullName.trim()
+                                        : '@$username';
+
+                                return ListTile(
+                                  leading: _buildAvatar(
+                                    u?.photoUrl,
+                                    radius: 20,
+                                  ),
+                                  title: Text(
+                                    fullName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.deepPlum,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    '@$username',
+                                    style: TextStyle(
+                                      color: AppTheme.deepPlum
+                                          .withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                  trailing: const Icon(
+                                    Icons.chevron_right,
+                                    color: AppTheme.deepPlum,
+                                  ),
+                                  onTap: () {
+                                    Navigator.pop(sheetContext);
+                                    openUserProfileScreen(
+                                      this.context,
+                                      targetUserId: uid,
+                                      targetUserName: username,
+                                    );
+                                  },
+                                );
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildGuestView(BuildContext context) {
@@ -251,13 +364,21 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
       appBar: AppBar(
         title: Text(widget.targetUserName),
       ),
-      body: FutureBuilder<UserModel?>(
-        future: _authService.getUserProfileById(widget.targetUserId),
-        builder: (context, profileSnap) {
-          final profile = profileSnap.data;
+      body: FutureBuilder<DocumentSnapshot>(
+        future: FirebaseFirestore.instance
+            .collection('users')
+            .doc(widget.targetUserId)
+            .get(),
+        builder: (context, docSnap) {
+          final userData =
+              docSnap.data?.data() as Map<String, dynamic>? ?? const {};
+          final profile = docSnap.hasData && docSnap.data!.exists
+              ? UserModel.fromFirestore(docSnap.data!)
+              : null;
           final displayName = (profile?.fullName.isNotEmpty ?? false)
               ? profile!.fullName
               : widget.targetUserName;
+          final bio = (userData['bio'] ?? '').toString().trim();
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -278,21 +399,36 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                             widget.targetUserId,
                           ),
                           builder: (context, followerSnap) {
-                            final followerCount = followerSnap.data?.length ?? 0;
+                            final followerIds =
+                                followerSnap.data ?? const <String>[];
                             return StreamBuilder<List<String>>(
                               stream: _firestoreService.getFollowingIds(
                                 widget.targetUserId,
                               ),
                               builder: (context, followingSnap) {
-                                final followingCount =
-                                    followingSnap.data?.length ?? 0;
+                                final followingIds =
+                                    followingSnap.data ?? const <String>[];
                                 return Row(
                                   mainAxisAlignment:
                                       MainAxisAlignment.spaceAround,
                                   children: [
                                     _statItem('$postCount', 'Gönderi'),
-                                    _statItem('$followerCount', 'Takipçi'),
-                                    _statItem('$followingCount', 'Takip'),
+                                    _statItem(
+                                      '${followerIds.length}',
+                                      'Takipçi',
+                                      onTap: () => _openFollowListSheet(
+                                        title: 'Takipçiler',
+                                        userIds: followerIds,
+                                      ),
+                                    ),
+                                    _statItem(
+                                      '${followingIds.length}',
+                                      'Takip',
+                                      onTap: () => _openFollowListSheet(
+                                        title: 'Takip Edilenler',
+                                        userIds: followingIds,
+                                      ),
+                                    ),
                                   ],
                                 );
                               },
@@ -313,6 +449,17 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                   color: AppTheme.deepPlum,
                 ),
               ),
+              if (bio.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  bio,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.35,
+                    color: AppTheme.deepPlum.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
               if (!isSelf) ...[
                 const SizedBox(height: 12),
                 StreamBuilder<List<String>>(
@@ -482,8 +629,8 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
     );
   }
 
-  Widget _statItem(String count, String label) {
-    return Column(
+  Widget _statItem(String count, String label, {VoidCallback? onTap}) {
+    final content = Column(
       children: [
         Text(
           count,
@@ -501,6 +648,16 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
           ),
         ),
       ],
+    );
+
+    if (onTap == null) return content;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: content,
+      ),
     );
   }
 }

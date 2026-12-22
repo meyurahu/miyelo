@@ -111,10 +111,12 @@ class AuthService {
   Future<void> updateProfilePhoto(String photoPath) async {
     final user = _auth.currentUser;
     if (user == null) return;
+    final cleanUrl = photoPath.trim();
     await _usersRef.doc(user.uid).set(
-      {'photoUrl': photoPath.trim()},
+      {'photoUrl': cleanUrl},
       SetOptions(merge: true),
     );
+    await user.updatePhotoURL(cleanUrl);
   }
 
   Future<int> saveLivingConditionsQuiz({

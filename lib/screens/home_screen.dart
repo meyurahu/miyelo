@@ -17,6 +17,7 @@ import 'cat_detail_screen.dart';
 import 'feed_screen.dart';
 import 'notifications_screen.dart';
 import 'profile_screen.dart';
+import 'search_users_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -111,6 +112,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _onBottomNavTap(int index) {
     setState(() => _currentIndex = index);
+  }
+
+  void _openSearchUsers() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const SearchUsersScreen(),
+      ),
+    );
   }
 
   Future<void> _toggleFavorite(CatModel cat, bool isFavorite) async {
@@ -847,6 +856,11 @@ class _HomeScreenState extends State<HomeScreen> {
                       : AppBar(
                           title: Text(_screenTitle),
                           actions: [
+                            IconButton(
+                              tooltip: 'Kullanıcı Ara',
+                              onPressed: _openSearchUsers,
+                              icon: const Icon(Icons.search_rounded),
+                            ),
                             if (isGuest)
                               TextButton(
                                 onPressed: () => Navigator.of(context).push(
@@ -919,40 +933,69 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ],
                   ),
-                  bottomNavigationBar: BottomNavigationBar(
-                    type: BottomNavigationBarType.fixed,
-                    currentIndex: _currentIndex,
-                    selectedItemColor: AppTheme.deepPlum,
-                    unselectedItemColor:
-                        AppTheme.deepPlum.withValues(alpha: 0.55),
-                    onTap: _onBottomNavTap,
-                    items: const [
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.pets_outlined),
-                        activeIcon: Icon(Icons.pets),
-                        label: 'İlanlar',
-                      ),
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.favorite_border),
-                        activeIcon: Icon(Icons.favorite),
-                        label: 'Favoriler',
-                      ),
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.dynamic_feed_outlined),
-                        activeIcon: Icon(Icons.dynamic_feed),
-                        label: 'Pati Akışı',
-                      ),
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.notifications_outlined),
-                        activeIcon: Icon(Icons.notifications),
-                        label: 'Bildirimler',
-                      ),
-                      BottomNavigationBarItem(
-                        icon: Icon(Icons.person_outline),
-                        activeIcon: Icon(Icons.person),
-                        label: 'Profilim',
-                      ),
-                    ],
+                  bottomNavigationBar: StreamBuilder<QuerySnapshot>(
+                    stream: isGuest
+                        ? const Stream.empty()
+                        : _firestoreService
+                            .getNotificationsStream(currentUserId),
+                    builder: (context, notifSnap) {
+                      final unreadCount = isGuest
+                          ? 0
+                          : (notifSnap.data?.docs ?? const []).where((doc) {
+                              final data =
+                                  doc.data() as Map<String, dynamic>? ??
+                                      const {};
+                              return data['isRead'] != true;
+                            }).length;
+
+                      return BottomNavigationBar(
+                        type: BottomNavigationBarType.fixed,
+                        currentIndex: _currentIndex,
+                        selectedItemColor: AppTheme.deepPlum,
+                        unselectedItemColor:
+                            AppTheme.deepPlum.withValues(alpha: 0.55),
+                        onTap: _onBottomNavTap,
+                        items: [
+                          const BottomNavigationBarItem(
+                            icon: Icon(Icons.pets_outlined),
+                            activeIcon: Icon(Icons.pets),
+                            label: 'İlanlar',
+                          ),
+                          const BottomNavigationBarItem(
+                            icon: Icon(Icons.favorite_border),
+                            activeIcon: Icon(Icons.favorite),
+                            label: 'Favoriler',
+                          ),
+                          const BottomNavigationBarItem(
+                            icon: Icon(Icons.dynamic_feed_outlined),
+                            activeIcon: Icon(Icons.dynamic_feed),
+                            label: 'Pati Akışı',
+                          ),
+                          BottomNavigationBarItem(
+                            icon: Badge(
+                              isLabelVisible: unreadCount > 0,
+                              label: Text(
+                                unreadCount > 99 ? '99+' : '$unreadCount',
+                              ),
+                              child: const Icon(Icons.notifications_outlined),
+                            ),
+                            activeIcon: Badge(
+                              isLabelVisible: unreadCount > 0,
+                              label: Text(
+                                unreadCount > 99 ? '99+' : '$unreadCount',
+                              ),
+                              child: const Icon(Icons.notifications),
+                            ),
+                            label: 'Bildirimler',
+                          ),
+                          const BottomNavigationBarItem(
+                            icon: Icon(Icons.person_outline),
+                            activeIcon: Icon(Icons.person),
+                            label: 'Profilim',
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 );
               },

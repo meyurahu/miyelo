@@ -19,6 +19,7 @@ import '../widgets/guest_gate_card.dart';
 import 'adoption_requests_screen.dart';
 import 'cat_detail_screen.dart';
 import 'direct_chat_screen.dart';
+import 'followup_checks_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final UserModel? profile;
@@ -171,6 +172,173 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  void _openFollowupChecks() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const FollowupChecksScreen()),
+    );
+  }
+
+  Future<void> _openFollowListSheet({
+    required String title,
+    required List<String> userIds,
+  }) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: SizedBox(
+            height: 420,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.pop(sheetContext),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: userIds.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Bu listede henüz kimse yok.',
+                            style: TextStyle(
+                              color: AppTheme.deepPlum.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          itemCount: userIds.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1),
+                          itemBuilder: (context, index) {
+                            final uid = userIds[index];
+                            return FutureBuilder<UserModel?>(
+                              future: _authService.getUserProfileById(uid),
+                              builder: (context, snap) {
+                                final u = snap.data;
+                                final username =
+                                    u?.effectiveUsername.trim() ?? 'miyelo_uye';
+                                final fullName =
+                                    (u?.fullName.trim().isNotEmpty ?? false)
+                                        ? u!.fullName.trim()
+                                        : '@$username';
+
+                                return ListTile(
+                                  leading: _buildAvatarWidget(
+                                    u?.photoUrl,
+                                    radius: 20,
+                                  ),
+                                  title: Text(
+                                    fullName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.deepPlum,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    '@$username',
+                                    style: TextStyle(
+                                      color: AppTheme.deepPlum
+                                          .withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                  trailing: const Icon(
+                                    Icons.chevron_right,
+                                    color: AppTheme.deepPlum,
+                                  ),
+                                  onTap: () {
+                                    Navigator.pop(sheetContext);
+                                    openUserProfileScreen(
+                                      this.context,
+                                      targetUserId: uid,
+                                      targetUserName: username,
+                                    );
+                                  },
+                                );
+                              },
+                            );
+                          },
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _editBioDialog(String currentBio) async {
+    if (_currentUserId.isEmpty) return;
+    final bioController = TextEditingController(text: currentBio);
+
+    final newBio = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Biyografiyi Düzenle'),
+          content: TextField(
+            controller: bioController,
+            maxLines: 3,
+            maxLength: 140,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Kendinden ve patili dostlarından kısaca bahset...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Vazgeç'),
+            ),
+            ElevatedButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, bioController.text.trim()),
+              child: const Text('Kaydet'),
+            ),
+          ],
+        );
+      },
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 300), bioController.dispose);
+    });
+
+    if (newBio == null || newBio == currentBio) return;
+
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(_currentUserId)
+        .set({'bio': newBio}, SetOptions(merge: true));
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Biyografin güncellendi.')),
+    );
+  }
+
   Future<bool> _reauthenticateCurrentUser(String currentPassword) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return false;
@@ -216,7 +384,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _openAccountSettingsSheet() {
+  void _openAccountSettingsSheet(String currentBio) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -263,6 +431,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ListTile(
                   dense: true,
                   leading: const Icon(
+                    Icons.fact_check_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('7 / 30 / 90. Gün Takip Kontrollerim'),
+                  subtitle: const Text(
+                    'Sahiplendiğin dostlarının durum raporlarını paylaş',
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _openFollowupChecks();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
                     Icons.send_outlined,
                     color: AppTheme.deepPlum,
                   ),
@@ -271,6 +454,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onTap: () {
                     Navigator.pop(sheetContext);
                     _openDirectInbox();
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(
+                    Icons.edit_note_outlined,
+                    color: AppTheme.deepPlum,
+                  ),
+                  title: const Text('Biyografiyi Düzenle'),
+                  subtitle: Text(
+                    currentBio.isNotEmpty
+                        ? currentBio
+                        : 'Profilinde görünecek kısa bir yazı ekle',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _editBioDialog(currentBio);
                   },
                 ),
                 ListTile(
@@ -1982,124 +2184,180 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ? widget.profile!.fullName.trim()
         : (currentUser?.email?.split('@').first ?? 'Miyelo Üyesi');
 
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(
-            usernameText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.deepPlum,
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
+    return StreamBuilder<DocumentSnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .snapshots(),
+      builder: (context, userDocSnap) {
+        final userData =
+            userDocSnap.data?.data() as Map<String, dynamic>? ?? const {};
+        final currentBio = (userData['bio'] ?? '').toString().trim();
+
+        return SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              GestureDetector(
-                onTap: _pickAndSaveAvatar,
-                child: Stack(
-                  children: [
-                    _buildAvatarWidget(widget.profile?.photoUrl, radius: 34),
-                    Positioned(
-                      bottom: 0,
-                      right: 0,
-                      child: Container(
-                        padding: const EdgeInsets.all(5),
-                        decoration: BoxDecoration(
-                          color: AppTheme.deepPlum,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 1.5),
-                        ),
-                        child: _isUpdatingPhoto
-                            ? const SizedBox(
-                                width: 12,
-                                height: 12,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.8,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : const Icon(
-                                Icons.camera_alt,
-                                size: 13,
-                                color: Colors.white,
-                              ),
-                      ),
-                    ),
-                  ],
+              Text(
+                usernameText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.deepPlum,
                 ),
               ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: StreamBuilder<List<PostModel>>(
-                  stream: userId.isNotEmpty
-                      ? _firestoreService.getPostsByAuthor(userId)
-                      : const Stream.empty(),
-                  builder: (context, postSnap) {
-                    final postCount = postSnap.data?.length ?? 0;
-                    return StreamBuilder<List<String>>(
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  GestureDetector(
+                    onTap: _pickAndSaveAvatar,
+                    child: Stack(
+                      children: [
+                        _buildAvatarWidget(widget.profile?.photoUrl, radius: 34),
+                        Positioned(
+                          bottom: 0,
+                          right: 0,
+                          child: Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: BoxDecoration(
+                              color: AppTheme.deepPlum,
+                              shape: BoxShape.circle,
+                              border:
+                                  Border.all(color: Colors.white, width: 1.5),
+                            ),
+                            child: _isUpdatingPhoto
+                                ? const SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.camera_alt,
+                                    size: 13,
+                                    color: Colors.white,
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: StreamBuilder<List<PostModel>>(
                       stream: userId.isNotEmpty
-                          ? _firestoreService.getFollowersIds(userId)
+                          ? _firestoreService.getPostsByAuthor(userId)
                           : const Stream.empty(),
-                      builder: (context, followerSnap) {
-                        final followerCount = followerSnap.data?.length ?? 0;
+                      builder: (context, postSnap) {
+                        final postCount = postSnap.data?.length ?? 0;
                         return StreamBuilder<List<String>>(
                           stream: userId.isNotEmpty
-                              ? _firestoreService.getFollowingIds(userId)
+                              ? _firestoreService.getFollowersIds(userId)
                               : const Stream.empty(),
-                          builder: (context, followingSnap) {
-                            final followingCount =
-                                followingSnap.data?.length ?? 0;
-                            return Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceAround,
-                              children: [
-                                _statItem('$postCount', 'Gönderi'),
-                                _statItem('$followerCount', 'Takipçi'),
-                                _statItem('$followingCount', 'Takip'),
-                              ],
+                          builder: (context, followerSnap) {
+                            final followerIds =
+                                followerSnap.data ?? const <String>[];
+                            return StreamBuilder<List<String>>(
+                              stream: userId.isNotEmpty
+                                  ? _firestoreService.getFollowingIds(userId)
+                                  : const Stream.empty(),
+                              builder: (context, followingSnap) {
+                                final followingIds =
+                                    followingSnap.data ?? const <String>[];
+                                return Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  children: [
+                                    _statItem('$postCount', 'Gönderi'),
+                                    _statItem(
+                                      '${followerIds.length}',
+                                      'Takipçi',
+                                      onTap: () => _openFollowListSheet(
+                                        title: 'Takipçiler',
+                                        userIds: followerIds,
+                                      ),
+                                    ),
+                                    _statItem(
+                                      '${followingIds.length}',
+                                      'Takip',
+                                      onTap: () => _openFollowListSheet(
+                                        title: 'Takip Edilenler',
+                                        userIds: followingIds,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
                             );
                           },
                         );
                       },
-                    );
-                  },
+                    ),
+                  ),
+                  _buildDmIconWithBadge(userId),
+                  IconButton(
+                    tooltip: 'Ayarlar ve Hesap',
+                    icon: const Icon(Icons.menu, color: AppTheme.deepPlum),
+                    onPressed: () => _openAccountSettingsSheet(currentBio),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                fullNameText,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.deepPlum,
                 ),
               ),
-              _buildDmIconWithBadge(userId),
-              IconButton(
-                tooltip: 'Ayarlar ve Hesap',
-                icon: const Icon(Icons.menu, color: AppTheme.deepPlum),
-                onPressed: _openAccountSettingsSheet,
-              ),
+              if (currentBio.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                GestureDetector(
+                  onTap: () => _editBioDialog(currentBio),
+                  child: Text(
+                    currentBio,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.35,
+                      color: AppTheme.deepPlum.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: 4),
+                GestureDetector(
+                  onTap: () => _editBioDialog(currentBio),
+                  child: Text(
+                    '+ Biyografi ekle',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppTheme.deepPlum.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              _buildProfileSegmentBar(),
+              const SizedBox(height: 12),
+              if (_selectedTabIndex == 0)
+                _buildPostsTab(userId)
+              else
+                _buildMyCatsTab(userId),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            fullNameText,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.deepPlum,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildProfileSegmentBar(),
-          const SizedBox(height: 12),
-          if (_selectedTabIndex == 0)
-            _buildPostsTab(userId)
-          else
-            _buildMyCatsTab(userId),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  Widget _statItem(String count, String label) {
-    return Column(
+  Widget _statItem(String count, String label, {VoidCallback? onTap}) {
+    final content = Column(
       children: [
         Text(
           count,
@@ -2117,6 +2375,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ],
+    );
+
+    if (onTap == null) return content;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: content,
+      ),
     );
   }
 }

@@ -191,6 +191,9 @@ class _AddCatScreenState extends State<AddCatScreen> {
   @override
   Widget build(BuildContext context) {
     final districts = _cityDistricts[_selectedCity] ?? const <String>[];
+    final currentDistrict = districts.contains(_selectedDistrict)
+        ? _selectedDistrict
+        : districts.first;
 
     return Scaffold(
       appBar: AppBar(
@@ -388,6 +391,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _selectedGender,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Cinsiyet',
                   ),
@@ -407,15 +411,31 @@ class _AddCatScreenState extends State<AddCatScreen> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: _selectedCity,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Şehir',
-                          prefixIcon: Icon(Icons.location_city_outlined),
+                          prefixIcon: Icon(
+                            Icons.location_city_outlined,
+                            size: 20,
+                          ),
+                          prefixIconConstraints: BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
+                          ),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 14,
+                          ),
                         ),
                         items: _cityDistricts.keys
                             .map(
                               (city) => DropdownMenuItem<String>(
                                 value: city,
-                                child: Text(city),
+                                child: Text(
+                                  city,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             )
                             .toList(),
@@ -433,18 +453,33 @@ class _AddCatScreenState extends State<AddCatScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        initialValue: districts.contains(_selectedDistrict)
-                            ? _selectedDistrict
-                            : districts.first,
+                        key: ValueKey(_selectedCity),
+                        initialValue: currentDistrict,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'İlçe',
-                          prefixIcon: Icon(Icons.place_outlined),
+                          prefixIcon: Icon(
+                            Icons.place_outlined,
+                            size: 20,
+                          ),
+                          prefixIconConstraints: BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
+                          ),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 14,
+                          ),
                         ),
                         items: districts
                             .map(
                               (district) => DropdownMenuItem<String>(
                                 value: district,
-                                child: Text(district),
+                                child: Text(
+                                  district,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             )
                             .toList(),
