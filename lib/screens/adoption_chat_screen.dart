@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../models/adoption_request_model.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/living_score_badge.dart';
 
 class AdoptionChatScreen extends StatefulWidget {
   final String chatId;
@@ -54,6 +55,8 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
   String? _resolvedCatName;
   String? _resolvedOtherAccountName;
   String? _resolvedOtherPhotoUrl;
+  int _resolvedOtherScore = 0;
+  bool _resolvedOtherQuizCompleted = false;
   bool _isAlreadyAdopted = false;
 
   @override
@@ -90,6 +93,10 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
       final photoUrl = (data['photoUrl'] ?? data['avatarUrl'] ?? '')
           .toString()
           .trim();
+      final score = (data['livingScore'] is num)
+          ? (data['livingScore'] as num).toInt()
+          : 0;
+      final completed = (data['livingQuizCompleted'] as bool?) ?? false;
 
       final accountLabel = username.isNotEmpty
           ? '@$username'
@@ -102,6 +109,8 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
         if (photoUrl.isNotEmpty) {
           _resolvedOtherPhotoUrl = photoUrl;
         }
+        _resolvedOtherScore = score;
+        _resolvedOtherQuizCompleted = completed;
       });
     } catch (_) {}
   }
@@ -372,13 +381,27 @@ class _AdoptionChatScreenState extends State<AdoptionChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    displayAccountName,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.bold,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          displayAccountName,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      if (_resolvedOtherQuizCompleted) ...[
+                        const SizedBox(width: 6),
+                        LivingScoreBadge(
+                          score: _resolvedOtherScore,
+                          isCompleted: true,
+                          compact: true,
+                        ),
+                      ],
+                    ],
                   ),
                   if (catTitle.isNotEmpty)
                     Text(

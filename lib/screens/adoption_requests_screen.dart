@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../models/adoption_request_model.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/living_score_badge.dart';
 import 'adoption_chat_screen.dart';
 
 class AdoptionRequestsScreen extends StatefulWidget {
@@ -30,6 +31,7 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
   final Map<String, bool> _catExistsCache = <String, bool>{};
   final Set<String> _loadingCatMeta = <String>{};
   final Map<String, String> _userLabelCache = <String, String>{};
+  final Map<String, ({int score, bool completed})> _userScoreCache = {};
   final Set<String> _loadingUserLabels = <String>{};
 
   late final String _userId;
@@ -115,15 +117,14 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
     return req.status;
   }
 
-  String _resolveUserAccountLabel(
-    String uid, {
-    String fallback = 'Miyelo Üyesi',
-  }) {
+  void _ensureUserMetaLoaded(String uid, {String fallback = 'Miyelo Üyesi'}) {
     final cleanUid = uid.trim();
-    if (cleanUid.isEmpty) return fallback;
+    if (cleanUid.isEmpty) return;
 
-    final cached = _userLabelCache[cleanUid];
-    if (cached != null && cached.isNotEmpty) return cached;
+    if (_userLabelCache.containsKey(cleanUid) &&
+        _userScoreCache.containsKey(cleanUid)) {
+      return;
+    }
 
     if (!_loadingUserLabels.contains(cleanUid)) {
       _loadingUserLabels.add(cleanUid);
@@ -144,13 +145,34 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
             : (fullName.isNotEmpty
                 ? fullName
                 : (emailPrefix.isNotEmpty ? emailPrefix : fallback));
-        setState(() => _userLabelCache[cleanUid] = label);
+        final score = (data['livingScore'] is num)
+            ? (data['livingScore'] as num).toInt()
+            : 0;
+        final completed = (data['livingQuizCompleted'] as bool?) ?? false;
+
+        setState(() {
+          _userLabelCache[cleanUid] = label;
+          _userScoreCache[cleanUid] = (score: score, completed: completed);
+        });
       }).catchError((_) {
         _loadingUserLabels.remove(cleanUid);
       });
     }
+  }
 
+  String _resolveUserAccountLabel(
+    String uid, {
+    String fallback = 'Miyelo Üyesi',
+  }) {
+    _ensureUserMetaLoaded(uid, fallback: fallback);
+    final cached = _userLabelCache[uid.trim()];
+    if (cached != null && cached.isNotEmpty) return cached;
     return fallback;
+  }
+
+  ({int score, bool completed})? _resolveUserScore(String uid) {
+    _ensureUserMetaLoaded(uid);
+    return _userScoreCache[uid.trim()];
   }
 
   Uint8List? _tryDecodeBase64(String value) {
@@ -311,6 +333,7 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                 : req.adopterName.trim(),
           )
         : _resolveUserAccountLabel(req.ownerId, fallback: 'Miyelo Üyesi');
+    final otherUserScore = _resolveUserScore(otherUserId);
     final catPhotoUrl = _resolveCatPhoto(req);
     final effectiveStatus = _resolveEffectiveStatus(req);
     final isListingDeleted = effectiveStatus == 'listing_deleted';
@@ -376,6 +399,16 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
                 ),
               ],
             ),
+            if (otherUserScore != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: LivingScoreBadge(
+                  score: otherUserScore.score,
+                  isCompleted: otherUserScore.completed,
+                ),
+              ),
+            ],
             if (req.message.trim().isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(

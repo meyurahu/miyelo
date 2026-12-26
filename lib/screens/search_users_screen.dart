@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../widgets/living_score_badge.dart';
 import 'user_profile_screen.dart';
 
 class SearchUsersScreen extends StatefulWidget {
@@ -114,6 +115,11 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
                         .toString()
                         .trim();
                     final photoUrl = (data['photoUrl'] ?? '').toString().trim();
+                    final livingScore = (data['livingScore'] is num)
+                        ? (data['livingScore'] as num).toInt()
+                        : 0;
+                    final livingQuizCompleted =
+                        (data['livingQuizCompleted'] as bool?) ?? false;
 
                     return ListTile(
                       leading: CircleAvatar(
@@ -126,12 +132,28 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
                             ? const Icon(Icons.person, color: AppTheme.deepPlum)
                             : null,
                       ),
-                      title: Text(
-                        '@$username',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.deepPlum,
-                        ),
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '@$username',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.deepPlum,
+                              ),
+                            ),
+                          ),
+                          if (livingQuizCompleted) ...[
+                            const SizedBox(width: 6),
+                            LivingScoreBadge(
+                              score: livingScore,
+                              isCompleted: true,
+                              compact: true,
+                            ),
+                          ],
+                        ],
                       ),
                       subtitle: fullName.isNotEmpty ? Text(fullName) : null,
                       onTap: () {

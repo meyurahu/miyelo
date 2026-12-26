@@ -16,6 +16,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
 import '../widgets/guest_gate_card.dart';
+import '../widgets/living_score_badge.dart';
 import 'adoption_requests_screen.dart';
 import 'cat_detail_screen.dart';
 import 'direct_chat_screen.dart';
@@ -249,12 +250,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     u?.photoUrl,
                                     radius: 20,
                                   ),
-                                  title: Text(
-                                    fullName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.deepPlum,
-                                    ),
+                                  title: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          fullName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.deepPlum,
+                                          ),
+                                        ),
+                                      ),
+                                      if (u != null &&
+                                          u.livingQuizCompleted) ...[
+                                        const SizedBox(width: 6),
+                                        LivingScoreBadge(
+                                          score: u.livingScore,
+                                          isCompleted: true,
+                                          compact: true,
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                   subtitle: Text(
                                     '@$username',
@@ -2193,6 +2211,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         final userData =
             userDocSnap.data?.data() as Map<String, dynamic>? ?? const {};
         final currentBio = (userData['bio'] ?? '').toString().trim();
+        final livingScore = (userData['livingScore'] is num)
+            ? (userData['livingScore'] as num).toInt()
+            : (widget.profile?.livingScore ?? 0);
+        final livingQuizCompleted =
+            (userData['livingQuizCompleted'] as bool?) ??
+                (widget.profile?.livingQuizCompleted ?? false);
         final canPop = Navigator.of(context).canPop();
 
         return Scaffold(
@@ -2323,13 +2347,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text(
-                  fullNameText,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.deepPlum,
-                  ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Text(
+                      fullNameText,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.deepPlum,
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: widget.onOpenQuiz,
+                      child: LivingScoreBadge(
+                        score: livingScore,
+                        isCompleted: livingQuizCompleted,
+                      ),
+                    ),
+                  ],
                 ),
                 if (currentBio.isNotEmpty) ...[
                   const SizedBox(height: 4),

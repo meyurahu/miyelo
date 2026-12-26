@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
+import '../widgets/living_score_badge.dart';
 import 'auth_screen.dart';
 import 'direct_chat_screen.dart';
 
@@ -110,12 +111,29 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                                     u?.photoUrl,
                                     radius: 20,
                                   ),
-                                  title: Text(
-                                    fullName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: AppTheme.deepPlum,
-                                    ),
+                                  title: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          fullName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: AppTheme.deepPlum,
+                                          ),
+                                        ),
+                                      ),
+                                      if (u != null &&
+                                          u.livingQuizCompleted) ...[
+                                        const SizedBox(width: 6),
+                                        LivingScoreBadge(
+                                          score: u.livingScore,
+                                          isCompleted: true,
+                                          compact: true,
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                   subtitle: Text(
                                     '@$username',
@@ -441,13 +459,25 @@ class _UserProfileScreenState extends State<UserProfileScreen> {
                 ],
               ),
               const SizedBox(height: 10),
-              Text(
-                displayName,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.deepPlum,
-                ),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  Text(
+                    displayName,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.deepPlum,
+                    ),
+                  ),
+                  if (profile != null)
+                    LivingScoreBadge(
+                      score: profile.livingScore,
+                      isCompleted: profile.livingQuizCompleted,
+                    ),
+                ],
               ),
               if (bio.isNotEmpty) ...[
                 const SizedBox(height: 4),

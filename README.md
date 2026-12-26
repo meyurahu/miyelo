@@ -1,15 +1,21 @@
 <div align="center">
 
+<img src="assets/images/app_icon.png" alt="Miyelo Logo" width="110" />
+
 # 🐾 Miyelo
 
 **Kediler için sıcak yuvalar ve pati severler için güvenli bir sosyal buluşma alanı.**
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-F48FB1?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-B39DDB?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
-[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=3A2449)](https://firebase.google.com)
+[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20Storage-FFCA28?style=for-the-badge&logo=firebase&logoColor=3A2449)](https://firebase.google.com)
 [![Platform](https://img.shields.io/badge/Platform-Android-81C784?style=for-the-badge&logo=android&logoColor=white)](#)
 
-*Türkiye'nin 81 ilinde güvenli sahiplendirme ilanları, yuva uyum puanlama sistemi ve topluluk akışı bir arada.*
+*Türkiye'nin 81 ilinde güvenli sahiplendirme ilanları, yuva uyum puanlama sistemi, anlık mesajlaşma, sahiplendirme sonrası 7 / 30 / 90 gün takibi ve topluluk akışı bir arada.*
+
+<br />
+
+<img src="assets/images/miyelo_hero.png" alt="Miyelo Hero" width="600" />
 
 </div>
 
@@ -17,32 +23,48 @@
 
 ## ✨ Hakkında
 
-**Miyelo**, sahiplenilmeyi bekleyen kedilerle sorumluluk sahibi yeni ailelerini buluşturmayı amaçlayan, sıcak ve kullanıcı dostu tasarıma sahip bir **Flutter** mobil uygulamasıdır. Sıradan bir ilan platformunun ötesine geçerek **Yuva Uyum Testi**, **kalıcı spam korumalı başvuru kilidi** ve **Pati Akışı** sosyal bölümüyle uçtan uca bir deneyim sunar.
+**Miyelo**, sahiplenilmeyi bekleyen kedilerle sorumluluk sahibi yeni ailelerini buluşturmayı amaçlayan, sıcak ve kullanıcı dostu tasarıma sahip bir **Flutter** mobil uygulamasıdır. Sıradan bir ilan platformunun ötesine geçerek **Yuva Uyum Testi ve Rozet Sistemi**, **kalıcı spam korumalı başvuru kilidi**, **birebir & başvuru sohbet ekranları**, **sahiplendirme sonrası 7 / 30 / 90 gün takip kontrolleri** ve **Pati Akışı** sosyal bölümüyle uçtan uca bir deneyim sunar.
+
+---
+
+## 📱 Ekran Görüntüleri
+
+| İlanlar & Filtreleme | İlan Detay | Pati Akışı | Mesajlaşma |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/screenshots/home.jpeg" width="190" alt="İlanlar Ekranı" /> | <img src="assets/screenshots/detail.jpeg" width="190" alt="İlan Detay" /> | <img src="assets/screenshots/feed.jpeg" width="190" alt="Pati Akışı" /> | <img src="assets/screenshots/chat.jpeg" width="190" alt="Sohbet Ekranı" /> |
+
+| Filtre Paneli | Başvurular | Takip Kontrolleri | Profil |
+| :---: | :---: | :---: | :---: |
+| <img src="assets/screenshots/filter.jpeg" width="190" alt="Filtre Paneli" /> | <img src="assets/screenshots/requests.jpeg" width="190" alt="Başvurular" /> | <img src="assets/screenshots/followup.jpeg" width="190" alt="Takip Kontrolleri" /> | <img src="assets/screenshots/profile.jpeg" width="190" alt="Profil Ekranı" /> |
 
 ---
 
 ## 🚀 Öne Çıkan Özellikler
 
 ### 🏡 Sahiplendirme İlanları ve Gelişmiş Filtreleme
-* **81 İl ve İlçe Desteği:** Türkiye'deki tüm şehir ve ilçeleri kapsayan dinamik konum yapısı (`turkey_locations.dart`).
-* **Çoklu Filtre Paneli:** Şehir, ilçe, cinsiyet, yaş aralığı (`0-3`, `4-6`, `7-12`, `12+ ay`) ve genişletilmiş mizaç etiketleriyle anlık süzme.
-* **Aktif Filtre Rozeti:** Seçili filtre sayısını gösteren buton (`Filtrele (n)`) ve tek dokunuşla temizleme.
-* **Kapak Fotoğrafı Seçimi:** İlan oluştururken 1–5 arası fotoğraf ekleme ve kapak görselini belirleme.
+- **81 İl ve İlçe Desteği:** Türkiye'deki tüm şehir ve ilçeleri kapsayan dinamik konum yapısı (`turkey_locations.dart`).
+- **Çoklu Filtre Paneli:** Şehir, ilçe, cinsiyet, yaş aralığı (`0-3`, `4-6`, `7-12`, `12+ ay`) ve genişletilmiş mizaç etiketleriyle anlık süzme.
+- **Aktif Filtre Rozeti:** Seçili filtre sayısını gösteren buton (`Filtrele (n)`) ve tek dokunuşla temizleme.
+- **Kapak Fotoğrafı Seçimi:** İlan oluştururken birden fazla fotoğraf ekleme ve kapak görselini belirleme.
 
-### 🛡️ Güvenli Başvuru ve Yuva Uyum Sistemi
-* **Yuva Uyum & Puanlama Testi:** Balkon filesi, mama/veteriner bütçesi ve ev ortamı gibi kriterlere göre **100 üzerinden güven puanı** hesaplama.
-* **Kalıcı Spam Koruması:** Bir ilana başvuru yapıldığında buton anlık ve kalıcı olarak **`Başvuru Yapıldı`** durumuna geçer; uygulama kapatılıp açılsa dahi Firestore akışı üzerinden çift başvuru engellenir.
-* **İlan Durum Yönetimi:** Sahiplendirilen kediler otomatik olarak **`Sahiplendirildi`** etiketiyle yeni başvurulara kapatılır.
+### 🛡️ Güvenli Başvuru, Uyum Rozeti, Mesajlaşma ve Yuva Takibi
+- **Yuva Uyum & Puanlama Testi:** Balkon filesi, mama/veteriner bütçesi ve ev ortamı gibi kriterlere göre **100 üzerinden güven puanı** hesaplama.
+- **Uyum Puanı Rozeti (`living_score_badge.dart`):** Tam ve kompakt rozet görünümleriyle kullanıcı profillerinde, arama sonuçlarında, Pati Akışı kartlarında, sahiplenme başvurularında ve başvuru sohbet başlığında güven puanını gösterme.
+- **Kalıcı Spam Koruması:** Bir ilana başvuru yapıldığında buton anlık ve kalıcı olarak **`Başvuru Yapıldı`** durumuna geçer; uygulama kapatılıp açılsa dahi Firestore akışı üzerinden çift başvuru engellenir.
+- **Sahiplenme & Direkt Sohbet:** Başvuru süreci için özel sohbet ekranı (`adoption_chat_screen.dart`) ve kullanıcılar arası birebir mesajlaşma (`direct_chat_screen.dart`).
+- **Sahiplendirme Sonrası 7 / 30 / 90 Gün Takibi:** Sahiplendirilen kedilerin yeni yuvalarına uyum sürecini **7., 30. ve 90. gün** kontrolleriyle adım adım takip etmeye olanak tanıyan kontrol sistemi (`followup_checks_screen.dart`).
+- **İlan Durum Yönetimi:** Sahiplendirilen kediler otomatik olarak **`Sahiplendirildi`** etiketiyle yeni başvurulara kapatılır.
 
 ### 🐾 Pati Akışı (Sosyal Topluluk)
-* **Anı Paylaşımı:** Fotoğraflı veya metin tabanlı gönderiler (*"Kedinle bir an paylaş..."*).
-* **Etkileşim:** Beğeni, yorum, yoruma yanıt verme ve kendi gönderilerini düzenleme / silme.
-* **Gerçek Zamanlı Bildirimler:** Alt menüdeki rozet ile okunmamış bildirim sayısını anlık takip etme.
+- **Anı Paylaşımı:** Fotoğraflı veya metin tabanlı gönderiler (*"Kedinle bir an paylaş..."*).
+- **Etkileşim:** Beğeni, yorum, yoruma yanıt verme ve kendi gönderilerini düzenleme / silme.
+- **Kullanıcı Arama ve Profiller:** Sadece İlanlar sekmesinde görünen hızlı arama ikonu ile diğer kullanıcıları bulma ve profillerini görüntüleme.
+- **Gerçek Zamanlı Bildirimler:** Alt menüdeki rozet ile okunmamış bildirim sayısını anlık takip etme.
 
-### 👤 Kullanıcı Deneyimi ve Erişim
-* **Misafir Modu:** Giriş yapmadan ilanları gezebilme; favorileme, ilan ekleme ve başvuru gibi korumalı işlemlerde şık yönlendirme kartları (`GuestGateCard`).
-* **Kullanıcı Arama:** Sadece İlanlar sekmesinde görünen hızlı arama ikonu.
-* **Favorilerim:** Beğenilen ilanları tek sekmede toplama ve anlık senkronizasyon.
+### 🎨 Tasarım & Deneyim Detayları
+- **Açılış Ekranı & Ses Efekti:** Özel `splash_screen.dart` tasarımı ve sevimli `meow.wav` ses efekti.
+- **Misafir Modu:** Giriş yapmadan ilanları gezebilme; korumalı işlemlerde şık yönlendirme kartları (`GuestGateCard`).
+- **Favorilerim:** Beğenilen ilanları tek sekmede toplama ve anlık senkronizasyon.
 
 ---
 
@@ -53,7 +75,8 @@
 | **Arayüz & Geliştirme** | Flutter, Dart (Material 3) |
 | **Kimlik Doğrulama** | Firebase Authentication |
 | **Veritabanı** | Cloud Firestore (Gerçek Zamanlı Akışlar) |
-| **Medya & Depolama** | Firebase Storage / Yerel Dosya Desteği |
+| **Medya & Depolama** | Firebase Storage |
+| **Varlıklar** | Özel ikonlar, hero görseli ve ses efekti (`assets/`) |
 | **Tasarım Dili** | Pastel Pembe, Lavanta, Krem & Koyu Mürdüm (`AppTheme`) |
 
 ---
@@ -61,30 +84,66 @@
 ## 📂 Proje Mimarisi
 
 ```text
-lib/
-├── models/
-│   ├── adoption_request_model.dart   # Sahiplenme başvuru veri modeli
-│   ├── cat_model.dart                # Kedi ilanı veri modeli
-│   └── user_model.dart               # Kullanıcı profili ve uyum puanı modeli
-├── screens/
-│   ├── add_cat_screen.dart           # Yeni ilan oluşturma ekranı
-│   ├── adoption_requests_screen.dart # Gelen / giden başvurular
-│   ├── auth_screen.dart              # Giriş ve kayıt ekranı
-│   ├── cat_detail_screen.dart        # İlan detay sayfası
-│   ├── feed_screen.dart              # Pati Akışı sosyal ekranı
-│   ├── home_screen.dart              # Ana sayfa, filtreler ve sekme yönetimi
-│   ├── notifications_screen.dart     # Bildirimler ekranı
-│   ├── profile_screen.dart           # Kullanıcı profil ekranı
-│   └── search_users_screen.dart      # Kullanıcı arama ekranı
-├── services/
-│   ├── auth_service.dart             # Firebase Auth & profil işlemleri
-│   └── firestore_service.dart        # Firestore CRUD ve gerçek zamanlı streamler
-├── theme/
-│   └── app_theme.dart                # Pastel renk paleti ve tema ayarları
-├── utils/
-│   └── turkey_locations.dart         # 81 il, ilçe ve mizaç etiketleri
-└── widgets/
-    └── guest_gate_card.dart          # Misafir kullanıcı yönlendirme kartı
+miyelo/
+├── assets/
+│   ├── images/
+│   │   ├── app_icon.png                  # Uygulama ikonu
+│   │   └── miyelo_hero.png               # Ana/tanıtım görseli
+│   ├── screenshots/
+│   │   ├── chat.jpeg                     # Sohbet ekran görüntüsü
+│   │   ├── detail.jpeg                   # İlan detay ekran görüntüsü
+│   │   ├── feed.jpeg                     # Pati Akışı ekran görüntüsü
+│   │   ├── filter.jpeg                   # Filtre paneli ekran görüntüsü
+│   │   ├── followup.jpeg                 # 7/30/90 gün takip ekran görüntüsü
+│   │   ├── home.jpeg                     # İlanlar ana ekran görüntüsü
+│   │   ├── profile.jpeg                  # Profil ekran görüntüsü
+│   │   └── requests.jpeg                 # Başvurular ekran görüntüsü
+│   └── sounds/
+│       └── meow.wav                      # Uygulama ses efekti
+├── lib/
+│   ├── models/
+│   │   ├── adoption_request_model.dart   # Sahiplenme başvuru veri modeli
+│   │   ├── cat_model.dart                # Kedi ilanı veri modeli
+│   │   ├── followup_check_model.dart     # Sahiplendirme sonrası 7/30/90 gün takip modeli
+│   │   ├── post_model.dart               # Pati Akışı gönderi modeli
+│   │   └── user_model.dart               # Kullanıcı profili ve uyum puanı modeli
+│   ├── screens/
+│   │   ├── add_cat_screen.dart           # Yeni ilan oluşturma ekranı
+│   │   ├── adoption_chat_screen.dart     # Başvuru sohbet ekranı
+│   │   ├── adoption_requests_screen.dart # Gelen / giden başvurular
+│   │   ├── auth_screen.dart              # Giriş ve kayıt ekranı
+│   │   ├── cat_detail_screen.dart        # İlan detay sayfası
+│   │   ├── direct_chat_screen.dart       # Birebir mesajlaşma ekranı
+│   │   ├── feed_screen.dart              # Pati Akışı sosyal ekranı
+│   │   ├── followup_checks_screen.dart   # 7 / 30 / 90 gün takip kontrolleri ekranı
+│   │   ├── home_screen.dart              # Ana sayfa, filtreler ve sekme yönetimi
+│   │   ├── notifications_screen.dart     # Bildirimler ekranı
+│   │   ├── profile_screen.dart           # Kullanıcı profil ekranı
+│   │   ├── search_users_screen.dart      # Kullanıcı arama ekranı
+│   │   ├── splash_screen.dart            # Açılış ekranı
+│   │   └── user_profile_screen.dart      # Diğer kullanıcıların profil ekranı
+│   ├── services/
+│   │   ├── auth_service.dart             # Firebase Auth & profil işlemleri
+│   │   ├── firestore_service.dart        # Firestore CRUD ve gerçek zamanlı streamler
+│   │   └── storage_service.dart          # Firebase Storage medya yükleme servisi
+│   ├── theme/
+│   │   └── app_theme.dart                # Pastel renk paleti ve tema ayarları
+│   ├── utils/
+│   │   ├── turkey_locations.dart         # 81 il, ilçe ve mizaç etiketleri
+│   │   └── user_profile_navigation.dart  # Profil yönlendirme yardımcıları
+│   ├── widgets/
+│   │   ├── guest_gate_card.dart          # Misafir kullanıcı yönlendirme kartı
+│   │   └── living_score_badge.dart       # Yuva uyum puanı rozet bileşeni
+│   ├── firebase_options.dart             # Firebase platform yapılandırması
+│   └── main.dart                         # Uygulama başlangıç noktası
+├── android/
+├── ios/
+├── linux/
+├── macos/
+├── test/
+├── web/
+├── windows/
+└── pubspec.yaml
 ```
 
 ---
@@ -92,9 +151,9 @@ lib/
 ## ⚙️ Kurulum ve Çalıştırma
 
 ### Gereksinimler
-* [Flutter SDK](https://docs.flutter.dev/get-started/install) (`3.x` veya üzeri)
-* Android Studio veya VS Code (Flutter & Dart eklentileriyle)
-* Bir Firebase projesi (Auth ve Cloud Firestore aktif edilmiş)
+- [Flutter SDK](https://docs.flutter.dev/get-started/install) (`3.x` veya üzeri)
+- Android Studio veya VS Code (Flutter & Dart eklentileriyle)
+- Bir Firebase projesi (Authentication, Cloud Firestore ve Storage aktif edilmiş)
 
 ### Adımlar
 
@@ -110,8 +169,8 @@ lib/
    ```
 
 3. **Firebase yapılandırmasını ekleyin:**
-   * Kendi Firebase projenizden aldığınız `google-services.json` dosyasını `android/app/` klasörüne yerleştirin.
-   * `Firebase Authentication` (E-posta/Şifre) ve `Cloud Firestore` servislerini etkinleştirin.
+   - Kendi Firebase projenizden aldığınız `google-services.json` dosyasını `android/app/` klasörüne yerleştirin.
+   - `Firebase Authentication` (E-posta/Şifre), `Cloud Firestore` ve `Firebase Storage` servislerini etkinleştirin.
 
 4. **Uygulamayı başlatın:**
    ```bash

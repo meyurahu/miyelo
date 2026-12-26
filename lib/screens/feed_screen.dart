@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,6 +12,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/user_profile_navigation.dart';
 import '../widgets/guest_gate_card.dart';
+import '../widgets/living_score_badge.dart';
 
 class FeedScreen extends StatefulWidget {
   final UserModel? profile;
@@ -33,6 +35,10 @@ class _FeedScreenState extends State<FeedScreen> {
   XFile? _pickedPhoto;
   bool _isPosting = false;
 
+  // Uyum puanı önbelleği (authorId -> {score, completed})
+  final Map<String, ({int score, bool completed})> _authorScoreCache = {};
+  final Set<String> _loadingScoreIds = {};
+
   @override
   void dispose() {
     _captionController.dispose();
@@ -47,6 +53,41 @@ class _FeedScreenState extends State<FeedScreen> {
     final email = FirebaseAuth.instance.currentUser?.email ?? '';
     if (email.contains('@')) return email.split('@').first;
     return 'Kedi Sever';
+  }
+
+  ({int score, bool completed})? _getAuthorScore(String authorId) {
+    if (authorId.isEmpty) return null;
+    if (authorId == _currentUserId && widget.profile != null) {
+      return (
+        score: widget.profile!.livingScore,
+        completed: widget.profile!.livingQuizCompleted,
+      );
+    }
+    final cached = _authorScoreCache[authorId];
+    if (cached != null) return cached;
+
+    if (!_loadingScoreIds.contains(authorId)) {
+      _loadingScoreIds.add(authorId);
+      FirebaseFirestore.instance
+          .collection('users')
+          .doc(authorId)
+          .get()
+          .then((doc) {
+        _loadingScoreIds.remove(authorId);
+        if (!mounted || !doc.exists) return;
+        final data = doc.data() ?? const <String, dynamic>{};
+        final score = (data['livingScore'] is num)
+            ? (data['livingScore'] as num).toInt()
+            : 0;
+        final completed = (data['livingQuizCompleted'] as bool?) ?? false;
+        setState(() {
+          _authorScoreCache[authorId] = (score: score, completed: completed);
+        });
+      }).catchError((_) {
+        _loadingScoreIds.remove(authorId);
+      });
+    }
+    return null;
   }
 
   String _formatRelativeTime(DateTime dateTime) {
@@ -754,6 +795,7 @@ class _FeedScreenState extends State<FeedScreen> {
                 final isLiked = post.likedBy.contains(_currentUserId);
                 final isOwnPost = post.authorId == _currentUserId;
                 final timeLabel = _formatRelativeTime(post.createdAt);
+                final authorScore = _getAuthorScore(post.authorId);
 
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -798,6 +840,15 @@ class _FeedScreenState extends State<FeedScreen> {
                                         ),
                                       ),
                                     ),
+                                    if (authorScore != null &&
+                                        authorScore.completed) ...[
+                                      const SizedBox(width: 6),
+                                      LivingScoreBadge(
+                                        score: authorScore.score,
+                                        isCompleted: true,
+                                        compact: true,
+                                      ),
+                                    ],
                                     Text(
                                       ' • $timeLabel',
                                       maxLines: 1,
