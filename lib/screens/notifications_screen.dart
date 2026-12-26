@@ -477,7 +477,10 @@ class NotificationsScreen extends StatelessWidget {
           );
         },
       );
-      commentController.dispose();
+
+      Future.delayed(const Duration(milliseconds: 400), () {
+        commentController.dispose();
+      });
     } catch (_) {
       if (!context.mounted) return;
       if (fallbackAuthorId.isNotEmpty) {
@@ -563,27 +566,44 @@ class NotificationsScreen extends StatelessWidget {
               children: [
                 if (unreadDocs.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          '${unreadDocs.length} okunmamış bildirim',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                        Expanded(
+                          child: Text(
+                            '${unreadDocs.length} okunmamış bildirim',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
                         TextButton.icon(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 6,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           onPressed: () => _markAllAsRead(
                             context,
                             firestoreService,
                             userId,
                             unreadDocs,
                           ),
-                          icon: const Icon(Icons.done_all, size: 18),
-                          label: const Text('Tümünü Okundu İşaretle'),
+                          icon: const Icon(Icons.done_all, size: 17),
+                          label: const Text(
+                            'Tümünü Okundu',
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(fontSize: 13),
+                          ),
                         ),
                       ],
                     ),

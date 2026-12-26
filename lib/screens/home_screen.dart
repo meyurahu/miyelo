@@ -9,6 +9,7 @@ import '../models/user_model.dart';
 import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/turkey_locations.dart';
 import '../widgets/guest_gate_card.dart';
 import 'add_cat_screen.dart';
 import 'adoption_requests_screen.dart';
@@ -31,7 +32,18 @@ class _HomeScreenState extends State<HomeScreen> {
   final FirestoreService _firestoreService = FirestoreService();
 
   int _currentIndex = 0;
+
+  // Gelişmiş filtre durumları
   String? _selectedCity;
+  String? _selectedDistrict;
+  String? _selectedGender;
+  String _selectedAgeRange = 'all'; // all, 0_3, 4_6, 7_12, 12_plus
+  final Set<String> _selectedTemperaments = {};
+
+  // Spam engeli için başvuru yapılan / gönderilmekte olan ilanlar
+  final Set<String> _appliedCatIds = {};
+  final Set<String> _submittingCatIds = {};
+
   final Map<String, String> _ownerNameCache = {};
   final Set<String> _loadingOwnerIds = {};
 
@@ -46,6 +58,74 @@ class _HomeScreenState extends State<HomeScreen> {
       default:
         return 'Miyelo';
     }
+  }
+
+  int get _activeFilterCount {
+    var count = 0;
+    if (_selectedCity != null && _selectedCity!.isNotEmpty) count++;
+    if (_selectedDistrict != null && _selectedDistrict!.isNotEmpty) count++;
+    if (_selectedGender != null && _selectedGender!.isNotEmpty) count++;
+    if (_selectedAgeRange != 'all') count++;
+    if (_selectedTemperaments.isNotEmpty) count += _selectedTemperaments.length;
+    return count;
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _selectedCity = null;
+      _selectedDistrict = null;
+      _selectedGender = null;
+      _selectedAgeRange = 'all';
+      _selectedTemperaments.clear();
+    });
+  }
+
+  bool _matchesFilters(CatModel cat) {
+    if (_selectedCity != null &&
+        _selectedCity!.isNotEmpty &&
+        cat.city.trim() != _selectedCity!.trim()) {
+      return false;
+    }
+
+    if (_selectedDistrict != null &&
+        _selectedDistrict!.isNotEmpty &&
+        cat.district.trim() != _selectedDistrict!.trim()) {
+      return false;
+    }
+
+    if (_selectedGender != null &&
+        _selectedGender!.isNotEmpty &&
+        cat.gender.trim().toLowerCase() !=
+            _selectedGender!.trim().toLowerCase()) {
+      return false;
+    }
+
+    final age = cat.ageMonths;
+    switch (_selectedAgeRange) {
+      case '0_3':
+        if (age < 0 || age > 3) return false;
+        break;
+      case '4_6':
+        if (age < 4 || age > 6) return false;
+        break;
+      case '7_12':
+        if (age < 7 || age > 12) return false;
+        break;
+      case '12_plus':
+        if (age <= 12) return false;
+        break;
+    }
+
+    if (_selectedTemperaments.isNotEmpty) {
+      final catTempLower =
+          cat.temperament.map((e) => e.trim().toLowerCase()).toSet();
+      final matchesAll = _selectedTemperaments.every(
+        (tag) => catTempLower.contains(tag.trim().toLowerCase()),
+      );
+      if (!matchesAll) return false;
+    }
+
+    return true;
   }
 
   String _formatRelativeTime(DateTime dateTime) {
@@ -122,6 +202,285 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _openFilterSheet() async {
+    String? tempCity = _selectedCity;
+    String? tempDistrict = _selectedDistrict;
+    String? tempGender = _selectedGender;
+    String tempAgeRange = _selectedAgeRange;
+    final tempTemperaments = Set<String>.from(_selectedTemperaments);
+
+    final ageOptions = [
+      {'key': 'all', 'label': 'Tümü'},
+      {'key': '0_3', 'label': '0-3 ay'},
+      {'key': '4_6', 'label': '4-6 ay'},
+      {'key': '7_12', 'label': '7-12 ay'},
+      {'key': '12_plus', 'label': '12+ ay'},
+    ];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.creamBackground,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final districts = tempCity != null
+                ? (AppLocations.cityDistricts[tempCity!] ?? const <String>[])
+                : const <String>[];
+
+            return SafeArea(
+              child: DraggableScrollableSheet(
+                expand: false,
+                initialChildSize: 0.78,
+                minChildSize: 0.5,
+                maxChildSize: 0.92,
+                builder: (_, scrollController) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: AppTheme.deepPlum.withValues(alpha: 0.2),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            const Icon(Icons.tune, color: AppTheme.deepPlum),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'İlanları Filtrele',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.deepPlum,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () {
+                                setSheetState(() {
+                                  tempCity = null;
+                                  tempDistrict = null;
+                                  tempGender = null;
+                                  tempAgeRange = 'all';
+                                  tempTemperaments.clear();
+                                });
+                              },
+                              child: const Text('Temizle'),
+                            ),
+                          ],
+                        ),
+                        const Divider(height: 16),
+                        Expanded(
+                          child: ListView(
+                            controller: scrollController,
+                            children: [
+                              const Text(
+                                'Şehir',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.deepPlum,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<String?>(
+                                initialValue: tempCity,
+                                isExpanded: true,
+                                decoration: const InputDecoration(
+                                  hintText: 'Tüm Şehirler',
+                                  prefixIcon: Icon(
+                                    Icons.location_city_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                                items: [
+                                  const DropdownMenuItem<String?>(
+                                    value: null,
+                                    child: Text('Tüm Şehirler'),
+                                  ),
+                                  ...AppLocations.cities.map(
+                                    (city) => DropdownMenuItem<String?>(
+                                      value: city,
+                                      child: Text(city),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (val) {
+                                  setSheetState(() {
+                                    tempCity = val;
+                                    tempDistrict = null;
+                                  });
+                                },
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                'İlçe',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.deepPlum,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              DropdownButtonFormField<String?>(
+                                key: ValueKey(tempCity ?? 'all_cities'),
+                                initialValue: tempDistrict,
+                                isExpanded: true,
+                                decoration: InputDecoration(
+                                  hintText: tempCity == null
+                                      ? 'Önce şehir seçin'
+                                      : 'Tüm İlçeler',
+                                  prefixIcon: const Icon(
+                                    Icons.place_outlined,
+                                    size: 20,
+                                  ),
+                                ),
+                                items: tempCity == null
+                                    ? const []
+                                    : [
+                                        const DropdownMenuItem<String?>(
+                                          value: null,
+                                          child: Text('Tüm İlçeler'),
+                                        ),
+                                        ...districts.map(
+                                          (d) => DropdownMenuItem<String?>(
+                                            value: d,
+                                            child: Text(d),
+                                          ),
+                                        ),
+                                      ],
+                                onChanged: tempCity == null
+                                    ? null
+                                    : (val) {
+                                        setSheetState(() => tempDistrict = val);
+                                      },
+                              ),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'Cinsiyet',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.deepPlum,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                children: [null, 'Dişi', 'Erkek'].map((g) {
+                                  final selected = tempGender == g;
+                                  return ChoiceChip(
+                                    label: Text(g ?? 'Tümü'),
+                                    selected: selected,
+                                    selectedColor: AppTheme.pastelPink
+                                        .withValues(alpha: 0.45),
+                                    onSelected: (_) {
+                                      setSheetState(() => tempGender = g);
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'Yaş (Ay)',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.deepPlum,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: ageOptions.map((opt) {
+                                  final selected = tempAgeRange == opt['key'];
+                                  return ChoiceChip(
+                                    label: Text(opt['label']!),
+                                    selected: selected,
+                                    selectedColor: AppTheme.pastelPink
+                                        .withValues(alpha: 0.45),
+                                    onSelected: (_) {
+                                      setSheetState(
+                                        () => tempAgeRange = opt['key']!,
+                                      );
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'Mizaç ve Özellikler',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.deepPlum,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children:
+                                    AppLocations.temperamentOptions.map((tag) {
+                                  final selected =
+                                      tempTemperaments.contains(tag);
+                                  return FilterChip(
+                                    label: Text(tag),
+                                    selected: selected,
+                                    selectedColor: AppTheme.pastelPink
+                                        .withValues(alpha: 0.45),
+                                    onSelected: (isSelected) {
+                                      setSheetState(() {
+                                        if (isSelected) {
+                                          tempTemperaments.add(tag);
+                                        } else {
+                                          tempTemperaments.remove(tag);
+                                        }
+                                      });
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                          ),
+                        ),
+                        ElevatedButton(
+                          onPressed: () {
+                            setState(() {
+                              _selectedCity = tempCity;
+                              _selectedDistrict = tempDistrict;
+                              _selectedGender = tempGender;
+                              _selectedAgeRange = tempAgeRange;
+                              _selectedTemperaments
+                                ..clear()
+                                ..addAll(tempTemperaments);
+                            });
+                            Navigator.pop(sheetContext);
+                          },
+                          child: const Text('Filtreleri Uygula'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _toggleFavorite(CatModel cat, bool isFavorite) async {
     final user = _authService.currentUser;
     if (user == null) {
@@ -195,7 +554,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Düzenli mama ve veteriner bütçem hazır'),
+                      title:
+                          const Text('Düzenli mama ve veteriner bütçem hazır'),
                       subtitle: const Text('+20 puan'),
                       value: hasDedicatedBudget,
                       activeTrackColor: AppTheme.pastelPink,
@@ -205,7 +565,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Evde gün boyu uzun süre yalnız kalmaz'),
+                      title:
+                          const Text('Evde gün boyu uzun süre yalnız kalmaz'),
                       subtitle: const Text('+10 puan'),
                       value: !staysAloneLongHours,
                       activeTrackColor: AppTheme.softLavender,
@@ -264,6 +625,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _sendAdoptionRequest(CatModel cat, UserModel? profile) async {
+    if (_submittingCatIds.contains(cat.id) || _appliedCatIds.contains(cat.id)) {
+      if (mounted && _appliedCatIds.contains(cat.id)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${cat.name} için zaten başvuru yaptın.'),
+          ),
+        );
+      }
+      return;
+    }
+
     if (cat.status.trim().toLowerCase() == 'adopted') {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -291,36 +663,39 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    var currentProfile = profile;
-    if (currentProfile != null && !currentProfile.livingQuizCompleted) {
-      await _openLivingQuizDialog(currentProfile);
-      currentProfile = await _authService.getCurrentUserProfile();
-    }
-
-    final adopterName = (currentProfile?.fullName.isNotEmpty ?? false)
-        ? currentProfile!.fullName
-        : (user.email ?? 'Gönüllü');
-
-    final now = DateTime.now();
-    final request = AdoptionRequestModel(
-      id: '',
-      catId: cat.id,
-      catName: cat.name,
-      catPhotoUrl: cat.photoUrls.isNotEmpty ? cat.photoUrls.first : '',
-      adopterId: user.uid,
-      adopterName: adopterName,
-      ownerId: cat.ownerId,
-      message: '${cat.name} için sıcak ve güvenli bir yuva sunmak istiyorum.',
-      livingConditionsNote: currentProfile != null
-          ? 'Uyum Puanı: ${currentProfile.livingScore}/100 | ${currentProfile.homeType} | File: ${currentProfile.hasBalconyNet ? "Var" : "Yok"} | Diğer evcil: ${currentProfile.hasOtherPets ? "Var" : "Yok"}'
-          : '',
-      createdAt: now,
-      updatedAt: now,
-    );
+    setState(() => _submittingCatIds.add(cat.id));
 
     try {
+      var currentProfile = profile;
+      if (currentProfile != null && !currentProfile.livingQuizCompleted) {
+        await _openLivingQuizDialog(currentProfile);
+        currentProfile = await _authService.getCurrentUserProfile();
+      }
+
+      final adopterName = (currentProfile?.fullName.isNotEmpty ?? false)
+          ? currentProfile!.fullName
+          : (user.email ?? 'Gönüllü');
+
+      final now = DateTime.now();
+      final request = AdoptionRequestModel(
+        id: '',
+        catId: cat.id,
+        catName: cat.name,
+        catPhotoUrl: cat.photoUrls.isNotEmpty ? cat.photoUrls.first : '',
+        adopterId: user.uid,
+        adopterName: adopterName,
+        ownerId: cat.ownerId,
+        message: '${cat.name} için sıcak ve güvenli bir yuva sunmak istiyorum.',
+        livingConditionsNote: currentProfile != null
+            ? 'Uyum Puanı: ${currentProfile.livingScore}/100 | ${currentProfile.homeType} | File: ${currentProfile.hasBalconyNet ? "Var" : "Yok"} | Diğer evcil: ${currentProfile.hasOtherPets ? "Var" : "Yok"}'
+            : '',
+        createdAt: now,
+        updatedAt: now,
+      );
+
       await _firestoreService.submitAdoptionRequest(request);
       if (!mounted) return;
+      setState(() => _appliedCatIds.add(cat.id));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('${cat.name} için sahiplenme başvurun iletildi!'),
@@ -331,6 +706,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Başvuru gönderilemedi: $e')),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _submittingCatIds.remove(cat.id));
+      }
     }
   }
 
@@ -355,11 +734,14 @@ class _HomeScreenState extends State<HomeScreen> {
     required UserModel? profile,
     required String currentUserId,
     required bool isFavorite,
+    required bool isAppliedRemotely,
   }) {
     final photoCount = cat.photoUrls.length;
     final isOwnListing =
         currentUserId.isNotEmpty && cat.ownerId == currentUserId;
     final isAdopted = cat.status.trim().toLowerCase() == 'adopted';
+    final isApplied = isAppliedRemotely || _appliedCatIds.contains(cat.id);
+    final isSubmitting = _submittingCatIds.contains(cat.id);
     final ownerLabel = _resolveOwnerLabel(cat);
     final timeLabel = _formatRelativeTime(cat.createdAt);
 
@@ -601,10 +983,27 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               )
+            else if (isApplied)
+              OutlinedButton.icon(
+                onPressed: null,
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('Başvuru Yapıldı'),
+              )
             else
               ElevatedButton(
-                onPressed: () => _sendAdoptionRequest(cat, profile),
-                child: const Text('Sahiplenme Başvurusu Yap'),
+                onPressed: isSubmitting
+                    ? null
+                    : () => _sendAdoptionRequest(cat, profile),
+                child: isSubmitting
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Sahiplenme Başvurusu Yap'),
               ),
           ],
         ),
@@ -612,18 +1011,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildListingsTab(UserModel? profile, Set<String> favoriteIds) {
+  Widget _buildListingsTab(
+    UserModel? profile,
+    Set<String> favoriteIds,
+    Set<String> remoteAppliedCatIds,
+  ) {
     final currentUserId = _authService.currentUser?.uid ?? '';
-    final cities = [
-      null,
-      'İstanbul',
-      'Ankara',
-      'İzmir',
-      'Bursa',
-      'Trabzon',
-      'Kocaeli',
-      'Balıkesir',
-    ];
+    final filterCount = _activeFilterCount;
 
     return Column(
       children: [
@@ -681,25 +1075,39 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
-        SizedBox(
-          height: 48,
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            scrollDirection: Axis.horizontal,
-            itemCount: cities.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final city = cities[index];
-              final isSelected = _selectedCity == city;
-              return ChoiceChip(
-                label: Text(city ?? 'Tüm Şehirler'),
-                selected: isSelected,
-                selectedColor: AppTheme.pastelPink.withValues(alpha: 0.45),
-                onSelected: (_) {
-                  setState(() => _selectedCity = city);
-                },
-              );
-            },
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(
+            children: [
+              OutlinedButton.icon(
+                onPressed: _openFilterSheet,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.deepPlum,
+                  backgroundColor: filterCount > 0
+                      ? AppTheme.pastelPink.withValues(alpha: 0.35)
+                      : null,
+                  side: BorderSide(
+                    color: AppTheme.deepPlum.withValues(alpha: 0.45),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                icon: const Icon(Icons.tune, size: 18),
+                label: Text(
+                  filterCount > 0 ? 'Filtrele ($filterCount)' : 'Filtrele',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (filterCount > 0) ...[
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _resetFilters,
+                  icon: const Icon(Icons.close, size: 16),
+                  label: const Text('Temizle'),
+                ),
+              ],
+            ],
           ),
         ),
         Expanded(
@@ -725,21 +1133,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
               final allCats = (snapshot.data?.docs ?? const [])
                   .map((doc) => CatModel.fromFirestore(doc))
-                  .where((cat) {
-                    if (_selectedCity == null ||
-                        _selectedCity!.trim().isEmpty) {
-                      return true;
-                    }
-                    return cat.city.trim() == _selectedCity!.trim();
-                  })
+                  .where(_matchesFilters)
                   .toList();
 
               if (allCats.isEmpty) {
                 return Center(
-                  child: Text(
-                    'Şu an gösterilecek sahiplendirme ilanı bulunmuyor.',
-                    style: TextStyle(
-                      color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      filterCount > 0
+                          ? 'Seçtiğin filtrelere uygun ilan bulunamadı.'
+                          : 'Şu an gösterilecek sahiplendirme ilanı bulunmuyor.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                      ),
                     ),
                   ),
                 );
@@ -756,6 +1164,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     profile: profile,
                     currentUserId: currentUserId,
                     isFavorite: favoriteIds.contains(cat.id),
+                    isAppliedRemotely: remoteAppliedCatIds.contains(cat.id),
                   );
                 },
               );
@@ -766,7 +1175,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildFavoritesTab(UserModel? profile, Set<String> favoriteIds) {
+  Widget _buildFavoritesTab(
+    UserModel? profile,
+    Set<String> favoriteIds,
+    Set<String> remoteAppliedCatIds,
+  ) {
     final currentUserId = _authService.currentUser?.uid ?? '';
     if (currentUserId.isEmpty) {
       return const GuestGateCard(
@@ -820,6 +1233,7 @@ class _HomeScreenState extends State<HomeScreen> {
               profile: profile,
               currentUserId: currentUserId,
               isFavorite: favoriteIds.contains(cat.id),
+              isAppliedRemotely: remoteAppliedCatIds.contains(cat.id),
             );
           },
         );
@@ -850,153 +1264,228 @@ class _HomeScreenState extends State<HomeScreen> {
               builder: (context, favSnapshot) {
                 final favoriteIds = favSnapshot.data ?? const <String>{};
 
-                return Scaffold(
-                  appBar: _currentIndex == 4
-                      ? null
-                      : AppBar(
-                          title: Text(_screenTitle),
-                          actions: [
-                            IconButton(
-                              tooltip: 'Kullanıcı Ara',
-                              onPressed: _openSearchUsers,
-                              icon: const Icon(Icons.search_rounded),
-                            ),
-                            if (isGuest)
-                              TextButton(
-                                onPressed: () => Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => const AuthScreen(),
-                                  ),
-                                ),
-                                child: const Text('Giriş Yap'),
-                              ),
-                          ],
-                        ),
-                  floatingActionButton: _currentIndex == 0
-                      ? FloatingActionButton.extended(
-                          backgroundColor: AppTheme.deepPlum,
-                          foregroundColor: Colors.white,
-                          icon: const Icon(Icons.add),
-                          label: const Text('İlan Ekle'),
-                          onPressed: () {
-                            if (_authService.currentUser == null) {
-                              showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                backgroundColor: AppTheme.creamBackground,
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(28),
-                                  ),
-                                ),
-                                builder: (sheetContext) {
-                                  return const Padding(
-                                    padding: EdgeInsets.only(bottom: 12),
-                                    child: GuestGateCard(
-                                      screenTitle: 'İlan Ekle',
-                                      cardTitle:
-                                          'Minik bir dostuna sıcak bir yuva bul!',
-                                      description:
-                                          'Yeni sahiplendirme ilanı oluşturmak, fotoğraflarını paylaşmak ve başvuruları değerlendirmek için giriş yapmalısın.',
-                                      icon: Icons.add_circle_outline_rounded,
+                return StreamBuilder<List<AdoptionRequestModel>>(
+                  stream: isGuest
+                      ? Stream.value(const <AdoptionRequestModel>[])
+                      : _firestoreService.getMyAdoptionRequests(currentUserId),
+                  builder: (context, reqSnapshot) {
+                    final remoteAppliedCatIds =
+                        (reqSnapshot.data ?? const <AdoptionRequestModel>[])
+                            .where((r) {
+                              final s = r.status.trim().toLowerCase();
+                              return s == 'pending' || s == 'approved';
+                            })
+                            .map((r) => r.catId)
+                            .toSet();
+
+                    return Scaffold(
+                      appBar: _currentIndex == 4
+                          ? null
+                          : AppBar(
+                              title: Text(_screenTitle),
+                              actions: [
+                                if (isGuest && _currentIndex == 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 12),
+                                    child: ElevatedButton(
+                                      onPressed: () =>
+                                          Navigator.of(context).push(
+                                        MaterialPageRoute(
+                                          builder: (_) => const AuthScreen(),
+                                        ),
+                                      ),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: AppTheme.deepPlum,
+                                        foregroundColor: Colors.white,
+                                        elevation: 0,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                          vertical: 8,
+                                        ),
+                                        minimumSize: const Size(0, 36),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'Giriş Yap',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
                                     ),
+                                  )
+                                else if (!isGuest && _currentIndex == 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 12),
+                                    child: Tooltip(
+                                      message: 'Kullanıcı Ara',
+                                      child: InkWell(
+                                        onTap: _openSearchUsers,
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.pastelPink
+                                                .withValues(alpha: 0.22),
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border: Border.all(
+                                              color: AppTheme.deepPlum,
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.search_rounded,
+                                            color: AppTheme.deepPlum,
+                                            size: 22,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                      floatingActionButton: _currentIndex == 0
+                          ? FloatingActionButton.extended(
+                              backgroundColor: AppTheme.deepPlum,
+                              foregroundColor: Colors.white,
+                              icon: const Icon(Icons.add),
+                              label: const Text('İlan Ekle'),
+                              onPressed: () {
+                                if (_authService.currentUser == null) {
+                                  showModalBottomSheet<void>(
+                                    context: context,
+                                    isScrollControlled: true,
+                                    backgroundColor: AppTheme.creamBackground,
+                                    shape: const RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.vertical(
+                                        top: Radius.circular(28),
+                                      ),
+                                    ),
+                                    builder: (sheetContext) {
+                                      return const Padding(
+                                        padding: EdgeInsets.only(bottom: 12),
+                                        child: GuestGateCard(
+                                          screenTitle: 'İlan Ekle',
+                                          cardTitle:
+                                              'Minik bir dostuna sıcak bir yuva bul!',
+                                          description:
+                                              'Yeni sahiplendirme ilanı oluşturmak, fotoğraflarını paylaşmak ve başvuruları değerlendirmek için giriş yapmalısın.',
+                                          icon:
+                                              Icons.add_circle_outline_rounded,
+                                        ),
+                                      );
+                                    },
                                   );
-                                },
-                              );
-                              return;
-                            }
+                                  return;
+                                }
 
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (context) => const AddCatScreen(),
-                              ),
-                            );
-                          },
-                        )
-                      : null,
-                  body: IndexedStack(
-                    index: _currentIndex,
-                    children: [
-                      _buildListingsTab(profile, favoriteIds),
-                      _buildFavoritesTab(profile, favoriteIds),
-                      FeedScreen(
-                        key: ValueKey('feed_$currentUserId'),
-                        profile: profile,
-                      ),
-                      NotificationsScreen(
-                        key: ValueKey('notif_$currentUserId'),
-                      ),
-                      ProfileScreen(
-                        key: ValueKey('profile_$currentUserId'),
-                        profile: profile,
-                        onOpenQuiz: () => _openLivingQuizDialog(profile),
-                      ),
-                    ],
-                  ),
-                  bottomNavigationBar: StreamBuilder<QuerySnapshot>(
-                    stream: isGuest
-                        ? const Stream.empty()
-                        : _firestoreService
-                            .getNotificationsStream(currentUserId),
-                    builder: (context, notifSnap) {
-                      final unreadCount = isGuest
-                          ? 0
-                          : (notifSnap.data?.docs ?? const []).where((doc) {
-                              final data =
-                                  doc.data() as Map<String, dynamic>? ??
-                                      const {};
-                              return data['isRead'] != true;
-                            }).length;
-
-                      return BottomNavigationBar(
-                        type: BottomNavigationBarType.fixed,
-                        currentIndex: _currentIndex,
-                        selectedItemColor: AppTheme.deepPlum,
-                        unselectedItemColor:
-                            AppTheme.deepPlum.withValues(alpha: 0.55),
-                        onTap: _onBottomNavTap,
-                        items: [
-                          const BottomNavigationBarItem(
-                            icon: Icon(Icons.pets_outlined),
-                            activeIcon: Icon(Icons.pets),
-                            label: 'İlanlar',
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (context) => const AddCatScreen(),
+                                  ),
+                                );
+                              },
+                            )
+                          : null,
+                      body: IndexedStack(
+                        index: _currentIndex,
+                        children: [
+                          _buildListingsTab(
+                            profile,
+                            favoriteIds,
+                            remoteAppliedCatIds,
                           ),
-                          const BottomNavigationBarItem(
-                            icon: Icon(Icons.favorite_border),
-                            activeIcon: Icon(Icons.favorite),
-                            label: 'Favoriler',
+                          _buildFavoritesTab(
+                            profile,
+                            favoriteIds,
+                            remoteAppliedCatIds,
                           ),
-                          const BottomNavigationBarItem(
-                            icon: Icon(Icons.dynamic_feed_outlined),
-                            activeIcon: Icon(Icons.dynamic_feed),
-                            label: 'Pati Akışı',
+                          FeedScreen(
+                            key: ValueKey('feed_$currentUserId'),
+                            profile: profile,
                           ),
-                          BottomNavigationBarItem(
-                            icon: Badge(
-                              isLabelVisible: unreadCount > 0,
-                              label: Text(
-                                unreadCount > 99 ? '99+' : '$unreadCount',
-                              ),
-                              child: const Icon(Icons.notifications_outlined),
-                            ),
-                            activeIcon: Badge(
-                              isLabelVisible: unreadCount > 0,
-                              label: Text(
-                                unreadCount > 99 ? '99+' : '$unreadCount',
-                              ),
-                              child: const Icon(Icons.notifications),
-                            ),
-                            label: 'Bildirimler',
+                          NotificationsScreen(
+                            key: ValueKey('notif_$currentUserId'),
                           ),
-                          const BottomNavigationBarItem(
-                            icon: Icon(Icons.person_outline),
-                            activeIcon: Icon(Icons.person),
-                            label: 'Profilim',
+                          ProfileScreen(
+                            key: ValueKey('profile_$currentUserId'),
+                            profile: profile,
+                            onOpenQuiz: () => _openLivingQuizDialog(profile),
                           ),
                         ],
-                      );
-                    },
-                  ),
+                      ),
+                      bottomNavigationBar: StreamBuilder<QuerySnapshot>(
+                        stream: isGuest
+                            ? const Stream.empty()
+                            : _firestoreService
+                                .getNotificationsStream(currentUserId),
+                        builder: (context, notifSnap) {
+                          final unreadCount = isGuest
+                              ? 0
+                              : (notifSnap.data?.docs ?? const []).where((doc) {
+                                  final data =
+                                      doc.data() as Map<String, dynamic>? ??
+                                          const {};
+                                  return data['isRead'] != true;
+                                }).length;
+
+                          return BottomNavigationBar(
+                            type: BottomNavigationBarType.fixed,
+                            currentIndex: _currentIndex,
+                            selectedItemColor: AppTheme.deepPlum,
+                            unselectedItemColor:
+                                AppTheme.deepPlum.withValues(alpha: 0.55),
+                            onTap: _onBottomNavTap,
+                            items: [
+                              const BottomNavigationBarItem(
+                                icon: Icon(Icons.pets_outlined),
+                                activeIcon: Icon(Icons.pets),
+                                label: 'İlanlar',
+                              ),
+                              const BottomNavigationBarItem(
+                                icon: Icon(Icons.favorite_border),
+                                activeIcon: Icon(Icons.favorite),
+                                label: 'Favoriler',
+                              ),
+                              const BottomNavigationBarItem(
+                                icon: Icon(Icons.dynamic_feed_outlined),
+                                activeIcon: Icon(Icons.dynamic_feed),
+                                label: 'Pati Akışı',
+                              ),
+                              BottomNavigationBarItem(
+                                icon: Badge(
+                                  isLabelVisible: unreadCount > 0,
+                                  label: Text(
+                                    unreadCount > 99 ? '99+' : '$unreadCount',
+                                  ),
+                                  child:
+                                      const Icon(Icons.notifications_outlined),
+                                ),
+                                activeIcon: Badge(
+                                  isLabelVisible: unreadCount > 0,
+                                  label: Text(
+                                    unreadCount > 99 ? '99+' : '$unreadCount',
+                                  ),
+                                  child: const Icon(Icons.notifications),
+                                ),
+                                label: 'Bildirimler',
+                              ),
+                              const BottomNavigationBarItem(
+                                icon: Icon(Icons.person_outline),
+                                activeIcon: Icon(Icons.person),
+                                label: 'Profilim',
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    );
+                  },
                 );
               },
             );

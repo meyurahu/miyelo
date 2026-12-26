@@ -9,6 +9,7 @@ import '../services/auth_service.dart';
 import '../services/firestore_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/turkey_locations.dart';
 
 class AddCatScreen extends StatefulWidget {
   const AddCatScreen({super.key});
@@ -28,38 +29,6 @@ class _AddCatScreenState extends State<AddCatScreen> {
   final _breedController = TextEditingController();
   final _ageMonthsController = TextEditingController();
   final _descriptionController = TextEditingController();
-
-  static const _cityDistricts = {
-    'İstanbul': [
-      'Ataşehir',
-      'Kadıköy',
-      'Üsküdar',
-      'Beşiktaş',
-      'Beyoğlu',
-      'Maltepe',
-      'Kartal',
-      'Pendik',
-      'Sancaktepe',
-      'Ümraniye',
-      'Şişli',
-      'Bakırköy',
-    ],
-    'Ankara': ['Çankaya', 'Yenimahalle', 'Keçiören', 'Etimesgut', 'Mamak'],
-    'İzmir': ['Karşıyaka', 'Bornova', 'Konak', 'Buca', 'Alsancak', 'Urla'],
-    'Bursa': ['Nilüfer', 'Osmangazi', 'Yıldırım', 'Mudanya'],
-    'Trabzon': ['Ortahisar', 'Akçaabat', 'Yomra', 'Of'],
-    'Kocaeli': ['İzmit', 'Gebze', 'Darıca', 'Kartepe'],
-    'Balıkesir': ['Altıeylül', 'Karesi', 'Bandırma', 'Edremit', 'Marmara'],
-  };
-
-  static const _temperamentOptions = [
-    'Oyuncu',
-    'Uysal',
-    'Sakin',
-    'Kucak Sever',
-    'Çocuklarla İyi',
-    'Kedilerle İyi',
-  ];
 
   final List<XFile> _selectedPhotos = [];
   final Set<String> _selectedTemperament = {'Uysal'};
@@ -190,10 +159,11 @@ class _AddCatScreenState extends State<AddCatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final districts = _cityDistricts[_selectedCity] ?? const <String>[];
+    final districts =
+        AppLocations.cityDistricts[_selectedCity] ?? const <String>[];
     final currentDistrict = districts.contains(_selectedDistrict)
         ? _selectedDistrict
-        : districts.first;
+        : (districts.isNotEmpty ? districts.first : '');
 
     return Scaffold(
       appBar: AppBar(
@@ -427,7 +397,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                             vertical: 14,
                           ),
                         ),
-                        items: _cityDistricts.keys
+                        items: AppLocations.cities
                             .map(
                               (city) => DropdownMenuItem<String>(
                                 value: city,
@@ -444,7 +414,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                             setState(() {
                               _selectedCity = value;
                               _selectedDistrict =
-                                  _cityDistricts[value]!.first;
+                                  AppLocations.cityDistricts[value]!.first;
                             });
                           }
                         },
@@ -504,7 +474,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
-                  children: _temperamentOptions.map((tag) {
+                  children: AppLocations.temperamentOptions.map((tag) {
                     final selected = _selectedTemperament.contains(tag);
                     return FilterChip(
                       label: Text(tag),

@@ -343,6 +343,22 @@ class FirestoreService {
       throw Exception('Kendi ilanına sahiplenme başvurusu yapamazsın.');
     }
 
+    // Kalıcı spam engeli: aynı kullanıcı aynı ilana zaten başvurduysa engelle
+    final existingSnap = await _firestore
+        .collection('adoption_requests')
+        .where('catId', isEqualTo: request.catId)
+        .where('adopterId', isEqualTo: request.adopterId)
+        .get();
+
+    final hasActiveRequest = existingSnap.docs.any((doc) {
+      final status = (doc.data()['status'] ?? '').toString().trim().toLowerCase();
+      return status == 'pending' || status == 'approved';
+    });
+
+    if (hasActiveRequest) {
+      throw Exception('${request.catName} için zaten aktif bir başvurun var.');
+    }
+
     final requestRef = _firestore.collection('adoption_requests').doc();
     final now = DateTime.now();
     final adopterName = request.adopterName.trim().isEmpty

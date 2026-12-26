@@ -30,7 +30,7 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
           autofocus: true,
           textInputAction: TextInputAction.search,
           decoration: const InputDecoration(
-            hintText: 'Kullanıcı ara...',
+            hintText: 'Kullanıcı adı ara...',
             border: InputBorder.none,
           ),
           onChanged: (val) => setState(
@@ -48,82 +48,108 @@ class _SearchUsersScreenState extends State<SearchUsersScreen> {
             ),
         ],
       ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final docs = snapshot.data!.docs.where((doc) {
-            final data = doc.data() as Map<String, dynamic>? ?? const {};
-            final name = (data['fullName'] ??
-                    data['name'] ??
-                    data['displayName'] ??
-                    '')
-                .toString()
-                .toLowerCase();
-            final username = (data['username'] ?? '').toString().toLowerCase();
-            if (_query.isEmpty) return true;
-            return name.contains(_query) || username.contains(_query);
-          }).toList();
-
-          if (docs.isEmpty) {
-            return const Center(child: Text('Kullanıcı bulunamadı.'));
-          }
-
-          return ListView.builder(
-            itemCount: docs.length,
-            itemBuilder: (context, index) {
-              final data = docs[index].data() as Map<String, dynamic>? ?? const {};
-              final uid = docs[index].id;
-              final username = (data['username'] ?? '').toString().trim();
-              final name = (data['fullName'] ??
-                      data['name'] ??
-                      data['displayName'] ??
-                      (username.isNotEmpty ? '@$username' : 'Kullanıcı'))
-                  .toString();
-              final bio = (data['bio'] ?? '').toString().trim();
-              final photoUrl = (data['photoUrl'] ?? '').toString().trim();
-
-              return ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: AppTheme.pastelPink.withValues(alpha: 0.35),
-                  backgroundImage:
-                      photoUrl.startsWith('http') ? NetworkImage(photoUrl) : null,
-                  child: !photoUrl.startsWith('http')
-                      ? const Icon(Icons.person, color: AppTheme.deepPlum)
-                      : null,
+      body: _query.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.search_rounded,
+                      size: 48,
+                      color: AppTheme.deepPlum.withValues(alpha: 0.35),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Kullanıcı adı yazarak arama yapabilirsin.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        color: AppTheme.deepPlum.withValues(alpha: 0.7),
+                      ),
+                    ),
+                  ],
                 ),
-                title: Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.deepPlum,
-                  ),
-                ),
-                subtitle: bio.isNotEmpty
-                    ? Text(bio, maxLines: 1, overflow: TextOverflow.ellipsis)
-                    : (username.isNotEmpty ? Text('@$username') : null),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => UserProfileScreen(
-                        targetUserId: uid,
-                        targetUserName: username.isNotEmpty ? username : name,
+              ),
+            )
+          : StreamBuilder<QuerySnapshot>(
+              stream:
+                  FirebaseFirestore.instance.collection('users').snapshots(),
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting ||
+                    !snapshot.hasData) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                final docs = snapshot.data!.docs.where((doc) {
+                  final data = doc.data() as Map<String, dynamic>? ?? const {};
+                  final username =
+                      (data['username'] ?? '').toString().trim().toLowerCase();
+                  return username.isNotEmpty && username.contains(_query);
+                }).toList();
+
+                if (docs.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'Bu kullanıcı adına uygun kişi bulunamadı.',
+                      style: TextStyle(
+                        color: AppTheme.deepPlum.withValues(alpha: 0.75),
                       ),
                     ),
                   );
-                },
-              );
-            },
-          );
-        },
-      ),
+                }
+
+                return ListView.builder(
+                  itemCount: docs.length,
+                  itemBuilder: (context, index) {
+                    final data =
+                        docs[index].data() as Map<String, dynamic>? ?? const {};
+                    final uid = docs[index].id;
+                    final username = (data['username'] ?? '').toString().trim();
+                    final fullName = (data['fullName'] ??
+                            data['name'] ??
+                            data['displayName'] ??
+                            '')
+                        .toString()
+                        .trim();
+                    final photoUrl = (data['photoUrl'] ?? '').toString().trim();
+
+                    return ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor:
+                            AppTheme.pastelPink.withValues(alpha: 0.35),
+                        backgroundImage: photoUrl.startsWith('http')
+                            ? NetworkImage(photoUrl)
+                            : null,
+                        child: !photoUrl.startsWith('http')
+                            ? const Icon(Icons.person, color: AppTheme.deepPlum)
+                            : null,
+                      ),
+                      title: Text(
+                        '@$username',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.deepPlum,
+                        ),
+                      ),
+                      subtitle: fullName.isNotEmpty ? Text(fullName) : null,
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => UserProfileScreen(
+                              targetUserId: uid,
+                              targetUserName: username,
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
     );
   }
 }

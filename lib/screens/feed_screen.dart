@@ -636,8 +636,7 @@ class _FeedScreenState extends State<FeedScreen> {
                   controller: _captionController,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    hintText:
-                        'Bizde sabahlar böyle, sizde durumlar nasıl? Kedinle bir an paylaş...',
+                    hintText: 'Kedinle bir an paylaş...',
                     border: InputBorder.none,
                   ),
                 ),

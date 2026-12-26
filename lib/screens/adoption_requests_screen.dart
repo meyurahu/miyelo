@@ -314,6 +314,7 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
     final catPhotoUrl = _resolveCatPhoto(req);
     final effectiveStatus = _resolveEffectiveStatus(req);
     final isListingDeleted = effectiveStatus == 'listing_deleted';
+    final showDecisionButtons = isIncoming && effectiveStatus == 'pending';
 
     return Card(
       color: isListingDeleted ? Colors.grey.shade50 : Colors.white,
@@ -385,49 +386,96 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                OutlinedButton.icon(
-                  onPressed: otherUserId.isEmpty
-                      ? null
-                      : () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => AdoptionChatScreen(
-                                chatId: chatId,
-                                otherUserId: otherUserId,
-                                otherUserName: otherUserName,
-                                catName: req.catName,
-                                requestId: req.id,
-                                catId: req.catId,
-                                catPhotoUrl: catPhotoUrl,
-                                ownerId: req.ownerId,
-                                adopterId: req.adopterId,
-                                adopterName: req.adopterName,
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 10,
+                      ),
+                      minimumSize: const Size(0, 40),
+                    ),
+                    onPressed: otherUserId.isEmpty
+                        ? null
+                        : () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => AdoptionChatScreen(
+                                  chatId: chatId,
+                                  otherUserId: otherUserId,
+                                  otherUserName: otherUserName,
+                                  catName: req.catName,
+                                  requestId: req.id,
+                                  catId: req.catId,
+                                  catPhotoUrl: catPhotoUrl,
+                                  ownerId: req.ownerId,
+                                  adopterId: req.adopterId,
+                                  adopterName: req.adopterName,
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                  icon: const Icon(Icons.chat_bubble_outline, size: 17),
-                  label: const Text('Sohbet'),
+                            );
+                          },
+                    icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Sohbet',
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    ),
+                  ),
                 ),
-                if (isIncoming && effectiveStatus == 'pending') ...[
+                if (showDecisionButtons) ...[
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        minimumSize: const Size(0, 40),
+                      ),
                       onPressed: isBusy ? null : () => _handleReject(req),
-                      child: const Text('Reddet'),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Reddet',
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                        minimumSize: const Size(0, 40),
+                      ),
                       onPressed: isBusy ? null : () => _handleApprove(req),
                       child: isBusy
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
                             )
-                          : const Text('Onayla'),
+                          : const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Onayla',
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
+                            ),
                     ),
                   ),
                 ],
