@@ -8,7 +8,8 @@
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-F48FB1?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-B39DDB?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
-[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore%20%7C%20Storage-FFCA28?style=for-the-badge&logo=firebase&logoColor=3A2449)](https://firebase.google.com)
+[![Firebase](https://img.shields.io/badge/Firebase-Auth%20%7C%20Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=3A2449)](https://firebase.google.com)
+[![Cloudinary](https://img.shields.io/badge/Media-Cloudinary-3448C5?style=for-the-badge&logo=cloudinary&logoColor=white)](https://cloudinary.com)
 [![Platform](https://img.shields.io/badge/Platform-Android-81C784?style=for-the-badge&logo=android&logoColor=white)](#)
 
 *Türkiye'nin 81 ilinde güvenli sahiplendirme ilanları, yuva uyum puanlama sistemi, anlık mesajlaşma, sahiplendirme sonrası 7 / 30 / 90 gün takibi ve topluluk akışı bir arada.*
@@ -76,7 +77,7 @@
 Flutter UI (Screens & Widgets)
        │
        ├──► AuthService      ──► Firebase Authentication
-       ├──► StorageService   ──► Firebase Storage (avatars, posts, cats)
+       ├──► StorageService   ──► Cloudinary (ilan, gönderi ve profil görsel URL'leri)
        └──► FirestoreService ──► Cloud Firestore Streams
                                      ├── users (profil, bio, livingScore)
                                      ├── cats (ilanlar, durum)
@@ -95,7 +96,7 @@ Flutter UI (Screens & Widgets)
 | **Arayüz & Geliştirme** | Flutter, Dart (Material 3) |
 | **Kimlik Doğrulama** | Firebase Authentication |
 | **Veritabanı** | Cloud Firestore (Gerçek Zamanlı Akışlar) |
-| **Medya & Depolama** | Firebase Storage |
+| **Görsel Yükleme & URL** | Cloudinary (`storage_service.dart`) |
 | **Varlıklar** | Özel ikonlar, hero görseli ve ses efekti (`assets/`) |
 | **Tasarım Dili** | Pastel Pembe, Lavanta, Krem & Koyu Mürdüm (`AppTheme`) |
 
@@ -145,7 +146,7 @@ miyelo/
 │   ├── services/
 │   │   ├── auth_service.dart             # Firebase Auth & profil işlemleri
 │   │   ├── firestore_service.dart        # Firestore CRUD ve gerçek zamanlı streamler
-│   │   └── storage_service.dart          # Firebase Storage medya yükleme servisi
+│   │   └── storage_service.dart          # Cloudinary medya yükleme ve URL servisi
 │   ├── theme/
 │   │   └── app_theme.dart                # Pastel renk paleti ve tema ayarları
 │   ├── utils/
@@ -173,7 +174,8 @@ miyelo/
 ### Gereksinimler
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) (`3.x` veya üzeri)
 - Android Studio veya VS Code (Flutter & Dart eklentileriyle)
-- Bir Firebase projesi (Authentication, Cloud Firestore ve Storage aktif edilmiş)
+- Bir Firebase projesi (Authentication ve Cloud Firestore aktif edilmiş)
+- Görsel yükleme/URL üretimi için bir **Cloudinary** hesabı (Cloud Name ve Upload Preset)
 - Birincil test/sunum hedefi: **Android** (`ios/`, `web/` ve masaüstü iskeletleri mevcuttur)
 
 ### Adımlar
@@ -189,10 +191,10 @@ miyelo/
    flutter pub get
    ```
 
-3. **Firebase yapılandırmasını ekleyin:**
+3. **Firebase ve Cloudinary yapılandırmasını ekleyin:**
    - Kendi Firebase projenizden aldığınız `google-services.json` dosyasını `android/app/` klasörüne yerleştirin (`firebase_options.dart` yapınızı kontrol edin).
-   - `Firebase Authentication` (E-posta/Şifre), `Cloud Firestore` ve `Firebase Storage` servislerini etkinleştirin.
-   - `pubspec.yaml` altında `assets/images/`, `assets/screenshots/` ve `assets/sounds/meow.wav` tanımlarının eksiksiz olduğundan emin olun.
+   - `Firebase Authentication` (E-posta/Şifre) ve `Cloud Firestore` servislerini etkinleştirin.
+   - `storage_service.dart` (veya ortam yapılandırmanızda) Cloudinary bilgilerinizi tanımlayın; `pubspec.yaml` altında `assets/images/`, `assets/screenshots/` ve `assets/sounds/meow.wav` tanımlarının eksiksiz olduğundan emin olun.
 
 4. **Uygulamayı başlatın:**
    ```bash
@@ -204,9 +206,9 @@ miyelo/
 
 ---
 
-## 🎤 Örnek Sunum Akışı & Bilinen Sınırlar
+## 🎤 Sunum Rehberi & Bilinen Sınırlar
 
-- **Örnek demo akışı:** Filtrele (`home.jpeg` / `filter.jpeg`) → Detay & başvuru (`detail.jpeg`) → Uyum rozetiyle inceleme ve onay (`requests.jpeg` / `chat.jpeg`) → 7 / 30 / 90 gün takibi (`followup.jpeg`).
+- **Uygulama içi anlatım sırası:** Kullanıcı girişi / kayıt (`auth_screen.dart`) → Profil ve Yuva Uyum Testi (`profile.jpeg`) → Filtreleme ve ilan inceleme (`home.jpeg` / `filter.jpeg` / `detail.jpeg`) → Başvuru, uyum rozetiyle inceleme ve sohbet (`requests.jpeg` / `chat.jpeg`) → 7 / 30 / 90 gün takibi (`followup.jpeg`).
 - **Sınırlar ve yol haritası:** Harici FCM push bildirim servisi, çoklu dil desteği ve repo düzeyinde ayrı bir `LICENSE` dosyası henüz eklenmemiştir.
 
 ---
