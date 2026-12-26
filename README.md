@@ -32,10 +32,12 @@
 | İlanlar & Filtreleme | İlan Detay | Pati Akışı | Mesajlaşma |
 | :---: | :---: | :---: | :---: |
 | <img src="assets/screenshots/home.jpeg" width="190" alt="İlanlar Ekranı" /> | <img src="assets/screenshots/detail.jpeg" width="190" alt="İlan Detay" /> | <img src="assets/screenshots/feed.jpeg" width="190" alt="Pati Akışı" /> | <img src="assets/screenshots/chat.jpeg" width="190" alt="Sohbet Ekranı" /> |
+| *81 il ve durum rozetleri* | *İlan bilgileri ve başvuru* | *Anı, beğeni ve yorumlar* | *Başvuru ve uyum rozeti* |
 
 | Filtre Paneli | Başvurular | Takip Kontrolleri | Profil |
 | :---: | :---: | :---: | :---: |
 | <img src="assets/screenshots/filter.jpeg" width="190" alt="Filtre Paneli" /> | <img src="assets/screenshots/requests.jpeg" width="190" alt="Başvurular" /> | <img src="assets/screenshots/followup.jpeg" width="190" alt="Takip Kontrolleri" /> | <img src="assets/screenshots/profile.jpeg" width="190" alt="Profil Ekranı" /> |
+| *İl, ilçe, yaş ve mizaç* | *Gelen/giden ve onay akışı* | *7 / 30 / 90 gün raporları* | *Gönderi, ilan ve rozet* |
 
 ---
 
@@ -49,7 +51,7 @@
 
 ### 🛡️ Güvenli Başvuru, Uyum Rozeti, Mesajlaşma ve Yuva Takibi
 - **Yuva Uyum & Puanlama Testi:** Balkon filesi, mama/veteriner bütçesi ve ev ortamı gibi kriterlere göre **100 üzerinden güven puanı** hesaplama.
-- **Uyum Puanı Rozeti (`living_score_badge.dart`):** Tam ve kompakt rozet görünümleriyle kullanıcı profillerinde, arama sonuçlarında, Pati Akışı kartlarında, sahiplenme başvurularında ve başvuru sohbet başlığında güven puanını gösterme.
+- **Uyum Puanı Rozeti (`living_score_badge.dart`):** Tam ve kompakt rozet görünümleriyle kullanıcı profillerinde (`profile_screen.dart`, `user_profile_screen.dart`), arama sonuçlarında (`search_users_screen.dart`), Pati Akışı kartlarında (`feed_screen.dart`), sahiplenme başvurularında (`adoption_requests_screen.dart`) ve başvuru sohbet başlığında (`adoption_chat_screen.dart`) güven puanını gösterme.
 - **Kalıcı Spam Koruması:** Bir ilana başvuru yapıldığında buton anlık ve kalıcı olarak **`Başvuru Yapıldı`** durumuna geçer; uygulama kapatılıp açılsa dahi Firestore akışı üzerinden çift başvuru engellenir.
 - **Sahiplenme & Direkt Sohbet:** Başvuru süreci için özel sohbet ekranı (`adoption_chat_screen.dart`) ve kullanıcılar arası birebir mesajlaşma (`direct_chat_screen.dart`).
 - **Sahiplendirme Sonrası 7 / 30 / 90 Gün Takibi:** Sahiplendirilen kedilerin yeni yuvalarına uyum sürecini **7., 30. ve 90. gün** kontrolleriyle adım adım takip etmeye olanak tanıyan kontrol sistemi (`followup_checks_screen.dart`).
@@ -65,6 +67,24 @@
 - **Açılış Ekranı & Ses Efekti:** Özel `splash_screen.dart` tasarımı ve sevimli `meow.wav` ses efekti.
 - **Misafir Modu:** Giriş yapmadan ilanları gezebilme; korumalı işlemlerde şık yönlendirme kartları (`GuestGateCard`).
 - **Favorilerim:** Beğenilen ilanları tek sekmede toplama ve anlık senkronizasyon.
+
+---
+
+## 🏛️ Veri Akışı ve Koleksiyonlar
+
+```text
+Flutter UI (Screens & Widgets)
+       │
+       ├──► AuthService      ──► Firebase Authentication
+       ├──► StorageService   ──► Firebase Storage (avatars, posts, cats)
+       └──► FirestoreService ──► Cloud Firestore Streams
+                                     ├── users (profil, bio, livingScore)
+                                     ├── cats (ilanlar, durum)
+                                     ├── adoption_requests (başvurular)
+                                     ├── adoption_chats & direct_chats
+                                     ├── posts (Pati Akışı & yorumlar)
+                                     └── followup_checks (7/30/90 gün)
+```
 
 ---
 
@@ -154,6 +174,7 @@ miyelo/
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) (`3.x` veya üzeri)
 - Android Studio veya VS Code (Flutter & Dart eklentileriyle)
 - Bir Firebase projesi (Authentication, Cloud Firestore ve Storage aktif edilmiş)
+- Birincil test/sunum hedefi: **Android** (`ios/`, `web/` ve masaüstü iskeletleri mevcuttur)
 
 ### Adımlar
 
@@ -169,14 +190,24 @@ miyelo/
    ```
 
 3. **Firebase yapılandırmasını ekleyin:**
-   - Kendi Firebase projenizden aldığınız `google-services.json` dosyasını `android/app/` klasörüne yerleştirin.
+   - Kendi Firebase projenizden aldığınız `google-services.json` dosyasını `android/app/` klasörüne yerleştirin (`firebase_options.dart` yapınızı kontrol edin).
    - `Firebase Authentication` (E-posta/Şifre), `Cloud Firestore` ve `Firebase Storage` servislerini etkinleştirin.
+   - `pubspec.yaml` altında `assets/images/`, `assets/screenshots/` ve `assets/sounds/meow.wav` tanımlarının eksiksiz olduğundan emin olun.
 
 4. **Uygulamayı başlatın:**
    ```bash
    flutter devices
    flutter run -d <cihaz_id>
    ```
+
+> **Not:** İlk kurulumda Firestore sorgularına bağlı güvenlik kuralları ve gerekirse birleşik (composite) indekslerin projenizde tanımlı olması gerekir.
+
+---
+
+## 🎤 Örnek Sunum Akışı & Bilinen Sınırlar
+
+- **Örnek demo akışı:** Filtrele (`home.jpeg` / `filter.jpeg`) → Detay & başvuru (`detail.jpeg`) → Uyum rozetiyle inceleme ve onay (`requests.jpeg` / `chat.jpeg`) → 7 / 30 / 90 gün takibi (`followup.jpeg`).
+- **Sınırlar ve yol haritası:** Harici FCM push bildirim servisi, çoklu dil desteği ve repo düzeyinde ayrı bir `LICENSE` dosyası henüz eklenmemiştir.
 
 ---
 
