@@ -13,31 +13,10 @@ class FirestoreService {
     return '${sorted[0]}_${sorted[1]}';
   }
 
-  String buildAdoptionChatId({
-    required String catId,
-    required String adopterId,
-  }) {
-    return '${catId}_$adopterId';
-  }
-
   Stream<QuerySnapshot> getUserDirectChatsStream(String userId) {
     return _firestore
         .collection('direct_chats')
         .where('participants', arrayContains: userId)
-        .snapshots();
-  }
-
-  Stream<QuerySnapshot> getAdoptionChatsByOwnerStream(String ownerId) {
-    return _firestore
-        .collection('direct_chats')
-        .where('participants', arrayContains: ownerId)
-        .snapshots();
-  }
-
-  Stream<QuerySnapshot> getAdoptionChatsByAdopterStream(String adopterId) {
-    return _firestore
-        .collection('direct_chats')
-        .where('participants', arrayContains: adopterId)
         .snapshots();
   }
 
@@ -80,13 +59,18 @@ class FirestoreService {
 
     final chatId = buildDirectChatId(senderId, recipientId);
     final now = DateTime.now();
+    final nowTs = Timestamp.fromDate(now);
     final chatRef = _firestore.collection('direct_chats').doc(chatId);
+    final messageRef = chatRef.collection('messages').doc();
     final cleanSenderName =
         senderName.trim().isEmpty ? 'Miyelo Üyesi' : senderName.trim();
     final cleanRecipientName =
         recipientName.trim().isEmpty ? 'Miyelo Üyesi' : recipientName.trim();
 
-    await chatRef.set(
+    final batch = _firestore.batch();
+
+    batch.set(
+      chatRef,
       {
         'participants': [senderId, recipientId],
         'participantNames': {
@@ -96,33 +80,36 @@ class FirestoreService {
         'lastMessage': trimmedText,
         'lastSenderId': senderId,
         'unreadBy': recipientId != senderId ? [recipientId] : <String>[],
-        'updatedAt': Timestamp.fromDate(now),
+        'updatedAt': nowTs,
       },
       SetOptions(merge: true),
     );
 
-    await chatRef.collection('messages').add({
+    batch.set(messageRef, {
       'senderId': senderId,
       'senderName': cleanSenderName,
       'text': trimmedText,
-      'createdAt': Timestamp.fromDate(now),
+      'createdAt': nowTs,
     });
 
     if (recipientId != senderId) {
-      await _firestore
+      final notifRef = _firestore
           .collection('users')
           .doc(recipientId)
           .collection('notifications')
-          .add({
+          .doc();
+      batch.set(notifRef, {
         'type': 'direct_message',
         'chatId': chatId,
         'fromUserId': senderId,
         'fromUserName': cleanSenderName,
         'commentText': trimmedText,
         'isRead': false,
-        'createdAt': Timestamp.fromDate(now),
+        'createdAt': nowTs,
       });
     }
+
+    await batch.commit();
   }
 
   Future<void> sendChatMessage({
@@ -158,24 +145,28 @@ class FirestoreService {
       return;
     }
 
-    final now = DateTime.now();
+    final nowTs = Timestamp.fromDate(DateTime.now());
     final chatRef = _firestore.collection('direct_chats').doc(chatId);
-    await chatRef.set(
+    final messageRef = chatRef.collection('messages').doc();
+
+    final batch = _firestore.batch();
+    batch.set(
+      chatRef,
       {
         'lastMessage': trimmed,
         'lastSenderId': senderId,
-        'updatedAt': Timestamp.fromDate(now),
+        'updatedAt': nowTs,
       },
       SetOptions(merge: true),
     );
-
-    await chatRef.collection('messages').add({
+    batch.set(messageRef, {
       'senderId': senderId,
       'senderName':
           senderName.trim().isEmpty ? 'Miyelo Üyesi' : senderName.trim(),
       'text': trimmed,
-      'createdAt': Timestamp.fromDate(now),
+      'createdAt': nowTs,
     });
+    await batch.commit();
   }
 
   Stream<List<CatModel>> getAvailableCats({String? city}) {
@@ -253,7 +244,6 @@ class FirestoreService {
     final catRef = _firestore.collection('cats').doc(catId.trim());
     batch.delete(catRef);
 
-    // Bu ilana ait bekleyen başvuruları "İlandan Kalktı" olarak işaretle
     final requestsSnap = await _firestore
         .collection('adoption_requests')
         .where('catId', isEqualTo: catId.trim())
@@ -343,7 +333,6 @@ class FirestoreService {
       throw Exception('Kendi ilanına sahiplenme başvurusu yapamazsın.');
     }
 
-    // Kalıcı spam engeli: aynı kullanıcı aynı ilana zaten başvurduysa engelle
     final existingSnap = await _firestore
         .collection('adoption_requests')
         .where('catId', isEqualTo: request.catId)
@@ -351,7 +340,8 @@ class FirestoreService {
         .get();
 
     final hasActiveRequest = existingSnap.docs.any((doc) {
-      final status = (doc.data()['status'] ?? '').toString().trim().toLowerCase();
+      final status =
+          (doc.data()['status'] ?? '').toString().trim().toLowerCase();
       return status == 'pending' || status == 'approved';
     });
 
@@ -360,22 +350,31 @@ class FirestoreService {
     }
 
     final requestRef = _firestore.collection('adoption_requests').doc();
-    final now = DateTime.now();
+    final nowTs = Timestamp.fromDate(DateTime.now());
     final adopterName = request.adopterName.trim().isEmpty
         ? 'Miyelo Üyesi'
         : request.adopterName.trim();
     const defaultOwnerName = 'Miyelo Üyesi';
 
-    await requestRef.set(request.toMap());
+    final batch = _firestore.batch();
+    batch.set(requestRef, request.toMap());
 
     if (request.ownerId.isNotEmpty && request.ownerId != request.adopterId) {
       final chatId = buildDirectChatId(request.adopterId, request.ownerId);
       final chatRef = _firestore.collection('direct_chats').doc(chatId);
+      final messageRef = chatRef.collection('messages').doc();
+      final notifRef = _firestore
+          .collection('users')
+          .doc(request.ownerId)
+          .collection('notifications')
+          .doc();
+
       final previewText = request.message.trim().isEmpty
           ? '${request.catName} ilanı için sahiplenme talebi gönderdi.'
           : '${request.catName}: ${request.message.trim()}';
 
-      await chatRef.set(
+      batch.set(
+        chatRef,
         {
           'participants': [request.adopterId, request.ownerId],
           'participantNames': {
@@ -385,23 +384,19 @@ class FirestoreService {
           'lastMessage': previewText,
           'lastSenderId': request.adopterId,
           'unreadBy': [request.ownerId],
-          'updatedAt': Timestamp.fromDate(now),
+          'updatedAt': nowTs,
         },
         SetOptions(merge: true),
       );
 
-      await chatRef.collection('messages').add({
+      batch.set(messageRef, {
         'senderId': request.adopterId,
         'senderName': adopterName,
         'text': previewText,
-        'createdAt': Timestamp.fromDate(now),
+        'createdAt': nowTs,
       });
 
-      await _firestore
-          .collection('users')
-          .doc(request.ownerId)
-          .collection('notifications')
-          .add({
+      batch.set(notifRef, {
         'type': 'adoption_request',
         'requestId': requestRef.id,
         'chatId': chatId,
@@ -411,10 +406,11 @@ class FirestoreService {
         'fromUserName': adopterName,
         'commentText': previewText,
         'isRead': false,
-        'createdAt': Timestamp.fromDate(now),
+        'createdAt': nowTs,
       });
     }
 
+    await batch.commit();
     return requestRef.id;
   }
 
@@ -465,6 +461,7 @@ class FirestoreService {
     final otherRequestsSnap = await _firestore
         .collection('adoption_requests')
         .where('catId', isEqualTo: request.catId)
+        .where('ownerId', isEqualTo: request.ownerId)
         .where('status', isEqualTo: 'pending')
         .get();
     for (final doc in otherRequestsSnap.docs) {
@@ -490,15 +487,14 @@ class FirestoreService {
       batch.set(followupRef, followup.toMap());
     }
 
-    await batch.commit();
-
     if (request.adopterId.isNotEmpty) {
       final chatId = buildDirectChatId(request.ownerId, request.adopterId);
-      await _firestore
+      final notifRef = _firestore
           .collection('users')
           .doc(request.adopterId)
           .collection('notifications')
-          .add({
+          .doc();
+      batch.set(notifRef, {
         'type': 'adoption_approved',
         'requestId': request.id,
         'chatId': chatId,
@@ -512,6 +508,8 @@ class FirestoreService {
         'createdAt': Timestamp.fromDate(now),
       });
     }
+
+    await batch.commit();
   }
 
   Future<void> rejectAdoptionRequest(AdoptionRequestModel request) async {
@@ -527,6 +525,7 @@ class FirestoreService {
     final remainingSnap = await _firestore
         .collection('adoption_requests')
         .where('catId', isEqualTo: request.catId)
+        .where('ownerId', isEqualTo: request.ownerId)
         .where('status', isEqualTo: 'pending')
         .get();
     final otherPending =
@@ -606,10 +605,8 @@ class FirestoreService {
     if (postId.trim().isEmpty) return;
     final postRef = _firestore.collection('posts').doc(postId);
 
-    // Önce ana gönderiyi sil
     await postRef.delete();
 
-    // Alt yorumları temizlemeyi dene (yetki hatası verirse gönderi silinmiş kalır)
     try {
       final commentsSnap = await postRef.collection('comments').get();
       if (commentsSnap.docs.isNotEmpty) {
@@ -881,20 +878,23 @@ class FirestoreService {
         .collection('followers')
         .doc(currentUserId);
 
+    final batch = _firestore.batch();
     if (currentlyFollowing) {
-      await followingRef.delete();
-      await followerRef.delete();
+      batch.delete(followingRef);
+      batch.delete(followerRef);
     } else {
-      await followingRef.set({
+      final nowTs = Timestamp.fromDate(DateTime.now());
+      batch.set(followingRef, {
         'userId': targetUserId,
         'name': targetUserName,
-        'createdAt': Timestamp.fromDate(DateTime.now()),
+        'createdAt': nowTs,
       });
-      await followerRef.set({
+      batch.set(followerRef, {
         'userId': currentUserId,
         'name': currentUserName,
-        'createdAt': Timestamp.fromDate(DateTime.now()),
+        'createdAt': nowTs,
       });
     }
+    await batch.commit();
   }
 }

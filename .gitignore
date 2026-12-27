@@ -46,3 +46,18 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase & Environment Secrets
+.env
+.env.*
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+lib/firebase_options.dart
+
+# Android Release Signing (Keystore)
+android/key.properties
+*.jks
+*.keystore
+
+# Optional: Kişisel VS Code ayarları
+.vscode/

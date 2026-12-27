@@ -54,9 +54,9 @@
 - **Yuva Uyum & Puanlama Testi:** Balkon filesi, mama/veteriner bütçesi ve ev ortamı gibi kriterlere göre **100 üzerinden güven puanı** hesaplama.
 - **Uyum Puanı Rozeti (`living_score_badge.dart`):** Tam ve kompakt rozet görünümleriyle kullanıcı profillerinde (`profile_screen.dart`, `user_profile_screen.dart`), arama sonuçlarında (`search_users_screen.dart`), Pati Akışı kartlarında (`feed_screen.dart`), sahiplenme başvurularında (`adoption_requests_screen.dart`) ve başvuru sohbet başlığında (`adoption_chat_screen.dart`) güven puanını gösterme.
 - **Kalıcı Spam Koruması:** Bir ilana başvuru yapıldığında buton anlık ve kalıcı olarak **`Başvuru Yapıldı`** durumuna geçer; uygulama kapatılıp açılsa dahi Firestore akışı üzerinden çift başvuru engellenir.
-- **Sahiplenme & Direkt Sohbet:** Başvuru süreci için özel sohbet ekranı (`adoption_chat_screen.dart`) ve kullanıcılar arası birebir mesajlaşma (`direct_chat_screen.dart`).
+- **Tekilleştirilmiş Sohbet Mimarisi:** Başvuru süreci ve kullanıcılar arası birebir mesajlaşma tekilleştirilmiş `direct_chats` odaları üzerinden okundu bilgisi (`unreadBy`) ile yönetilir.
 - **Sahiplendirme Sonrası 7 / 30 / 90 Gün Takibi:** Sahiplendirilen kedilerin yeni yuvalarına uyum sürecini **7., 30. ve 90. gün** kontrolleriyle adım adım takip etmeye olanak tanıyan kontrol sistemi (`followup_checks_screen.dart`).
-- **İlan Durum Yönetimi:** Sahiplendirilen kediler otomatik olarak **`Sahiplendirildi`** etiketiyle yeni başvurulara kapatılır.
+- **İlan Durum Yönetimi:** Sahiplendirilen kediler otomatik olarak **`Sahiplendirildi`** etiketiyle yeni başvurulara kapatılır; silinen ilanların bekleyen başvuruları `listing_deleted` olarak güncellenir.
 
 ### 🐾 Pati Akışı (Sosyal Topluluk)
 - **Anı Paylaşımı:** Fotoğraflı veya metin tabanlı gönderiler (*"Kedinle bir an paylaş..."*).
@@ -71,6 +71,15 @@
 
 ---
 
+## 🔒 Güvenlik & Veri Bütünlüğü (OWASP Mobile)
+
+- **E-posta Doğrulamalı Erişim (`Firestore Rules`):** Yazma ve hassas işlemler `isVerified()` kontrolüyle yalnızca doğrulanmış ve ilgili veriye yetkili kullanıcılara açıktır.
+- **Atomik İşlemler (`WriteBatch`):** Mesaj gönderme, bildirim oluşturma, başvuru onaylama/reddetme ve takip planı açma işlemleri tek bir atomik işlemde yürütülür.
+- **Güvenli Medya Yükleme (`StorageService` & Cloudinary):** İstemci tarafında **5 MB boyut sınırı**, uzantı kontrolü (`jpg`, `jpeg`, `png`, `webp`, `heic`), zaman aşımı koruması ve yol karakter temizliği (`RegExp`) uygulanır; Cloudinary tarafında `Allowed formats` ve `Overwrite: false` aktiftir.
+- **Android Sertleştirmesi (`AndroidManifest.xml`):** `android:allowBackup="false"` ve `android:usesCleartextTraffic="false"` ile yalnızca şifreli **HTTPS** bağlantıları ve güvenli cihaz depolaması zorunlu kılınmıştır.
+
+---
+
 ## 🏛️ Veri Akışı ve Koleksiyonlar
 
 ```text
@@ -79,11 +88,11 @@ Flutter UI (Screens & Widgets)
        ├──► AuthService      ──► Firebase Authentication
        ├──► StorageService   ──► Cloudinary (ilan, gönderi ve profil görsel URL'leri)
        └──► FirestoreService ──► Cloud Firestore Streams
-                                     ├── users (profil, bio, livingScore)
+                                     ├── users (profil, bio, livingScore, notifications, followers/following)
                                      ├── cats (ilanlar, durum)
                                      ├── adoption_requests (başvurular)
-                                     ├── adoption_chats & direct_chats
-                                     ├── posts (Pati Akışı & yorumlar)
+                                     ├── direct_chats (tekilleştirilmiş sohbetler & messages)
+                                     ├── posts (Pati Akışı & comments)
                                      └── followup_checks (7/30/90 gün)
 ```
 
@@ -194,7 +203,7 @@ miyelo/
 3. **Firebase ve Cloudinary yapılandırmasını ekleyin:**
    - Kendi Firebase projenizden aldığınız `google-services.json` dosyasını `android/app/` klasörüne yerleştirin (`firebase_options.dart` yapınızı kontrol edin).
    - `Firebase Authentication` (E-posta/Şifre) ve `Cloud Firestore` servislerini etkinleştirin.
-   - `storage_service.dart` (veya ortam yapılandırmanızda) Cloudinary bilgilerinizi tanımlayın; `pubspec.yaml` altında `assets/images/`, `assets/screenshots/` ve `assets/sounds/meow.wav` tanımlarının eksiksiz olduğundan emin olun.
+   - `storage_service.dart` dosyasında Cloudinary bilgilerinizi tanımlayın; `pubspec.yaml` altında `assets/images/`, `assets/screenshots/` ve `assets/sounds/meow.wav` tanımlarının eksiksiz olduğundan emin olun.
 
 4. **Uygulamayı başlatın:**
    ```bash

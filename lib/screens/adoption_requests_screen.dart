@@ -320,9 +320,9 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
     required bool isIncoming,
   }) {
     final isBusy = _processingIds.contains(req.id);
-    final chatId = _firestoreService.buildAdoptionChatId(
-      catId: req.catId,
-      adopterId: req.adopterId,
+    final chatId = _firestoreService.buildDirectChatId(
+      req.ownerId,
+      req.adopterId,
     );
     final otherUserId = isIncoming ? req.adopterId : req.ownerId;
     final otherUserName = isIncoming
@@ -531,13 +531,13 @@ class _AdoptionRequestsScreenState extends State<AdoptionRequestsScreen> {
         stream: stream,
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
+            return const Center(
               child: Padding(
-                padding: const EdgeInsets.all(20),
+                padding: EdgeInsets.all(20),
                 child: Text(
-                  'Veriler yüklenirken hata oluştu:\n${snapshot.error}',
+                  'Veriler şu an yüklenemedi. Lütfen tekrar dene.',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.redAccent),
+                  style: TextStyle(color: Colors.redAccent),
                 ),
               ),
             );

@@ -13,6 +13,14 @@ class AuthService {
 
   CollectionReference get _usersRef => _firestore.collection('users');
 
+  Future<void> _ensureTurkishLanguage() async {
+    try {
+      await _auth.setLanguageCode('tr');
+    } catch (_) {
+      // Dil ayarı kritik değil; sessizce devam et.
+    }
+  }
+
   Future<void> ensureUserDocument(
     User user, {
     String? fullName,
@@ -61,6 +69,7 @@ class AuthService {
     required String password,
     String? countryCode,
   }) async {
+    await _ensureTurkishLanguage();
     final credential = await _auth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
@@ -80,8 +89,23 @@ class AuthService {
     return credential;
   }
 
-  Future<void> sendPasswordResetEmail(String email) {
+  Future<void> sendPasswordResetEmail(String email) async {
+    await _ensureTurkishLanguage();
     return _auth.sendPasswordResetEmail(email: email.trim());
+  }
+
+  Future<void> sendEmailVerification([User? targetUser]) async {
+    final user = targetUser ?? _auth.currentUser;
+    if (user == null || user.emailVerified) return;
+    await _ensureTurkishLanguage();
+    await user.sendEmailVerification();
+  }
+
+  Future<bool> reloadAndCheckEmailVerified() async {
+    final user = _auth.currentUser;
+    if (user == null) return false;
+    await user.reload();
+    return _auth.currentUser?.emailVerified ?? false;
   }
 
   Stream<UserModel?> streamCurrentUserProfile() {

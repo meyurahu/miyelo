@@ -51,7 +51,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String get _currentUsername {
     final overridden = (_overrideUsername ?? '').trim();
     if (overridden.isNotEmpty) {
-      return UserModel.normalizeUsername(overridden, fallbackUid: _currentUserId);
+      return UserModel.normalizeUsername(
+        overridden,
+        fallbackUid: _currentUserId,
+      );
     }
     final fromProfile = widget.profile?.effectiveUsername.trim() ?? '';
     if (fromProfile.isNotEmpty) return fromProfile;
@@ -370,10 +373,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!hasPasswordProvider) return true;
 
     if (currentPassword.isEmpty) {
-      throw FirebaseAuthException(
-        code: 'missing-password',
-        message: 'Devam etmek için mevcut şifreni girmelisin.',
-      );
+      throw FirebaseAuthException(code: 'missing-password');
     }
 
     final credential = EmailAuthProvider.credential(
@@ -385,6 +385,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   String _mapAuthError(FirebaseAuthException e, String fallback) {
+    // OWASP: Ham hata mesajlarını doğrudan kullanıcıya gösterme.
     switch (e.code) {
       case 'wrong-password':
       case 'invalid-credential':
@@ -395,11 +396,194 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return 'Bu e-posta adresi başka bir hesapta kullanılıyor.';
       case 'invalid-email':
         return 'Geçerli bir e-posta adresi gir.';
+      case 'too-many-requests':
+        return 'Çok fazla deneme yapıldı. Lütfen biraz bekle.';
       case 'requires-recent-login':
         return 'Güvenlik için çıkış yapıp tekrar giriş yaptıktan sonra dene.';
+      case 'network-request-failed':
+        return 'İnternet bağlantını kontrol edip tekrar dene.';
       default:
-        return e.message ?? fallback;
+        return fallback;
     }
+  }
+
+  void _openEmailVerificationDialog() {
+    final user = _authService.currentUser;
+    if (user == null) return;
+
+    bool isVerified = user.emailVerified;
+    bool isSending = false;
+    bool isChecking = false;
+    String? statusMessage;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: AppTheme.creamBackground,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+              title: const Text(
+                'E-posta Doğrulama',
+                style: TextStyle(
+                  color: AppTheme.deepPlum,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        isVerified
+                            ? Icons.verified_outlined
+                            : Icons.mark_email_unread_outlined,
+                        color: isVerified ? Colors.green : AppTheme.peachCoral,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isVerified
+                              ? 'E-posta adresin doğrulanmış.'
+                              : 'E-posta adresin henüz doğrulanmamış.',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.deepPlum,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    user.email ?? '',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: AppTheme.deepPlum.withValues(alpha: 0.75),
+                    ),
+                  ),
+                  if (!isVerified) ...[
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Hesabını doğrulamak için bağlantı gönder, e-postandaki linke tıkla ve ardından "Durumu Yenile" butonuna bas.',
+                      style: TextStyle(fontSize: 13.5),
+                    ),
+                  ],
+                  if (statusMessage != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      statusMessage!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isVerified ? Colors.green : AppTheme.deepPlum,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: (isSending || isChecking)
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text('Kapat'),
+                ),
+                if (!isVerified) ...[
+                  TextButton(
+                    onPressed: (isSending || isChecking)
+                        ? null
+                        : () async {
+                            setDialogState(() {
+                              isChecking = true;
+                              statusMessage = null;
+                            });
+                            try {
+                              final verified = await _authService
+                                  .reloadAndCheckEmailVerified();
+                              setDialogState(() {
+                                isVerified = verified;
+                                isChecking = false;
+                                statusMessage = verified
+                                    ? 'Tebrikler! E-posta adresin doğrulandı.'
+                                    : 'Henüz doğrulanmamış görünüyor. E-postandaki bağlantıya tıkladıktan sonra tekrar dene.';
+                              });
+                              if (mounted && verified) {
+                                setState(() {});
+                              }
+                            } catch (_) {
+                              setDialogState(() {
+                                isChecking = false;
+                                statusMessage =
+                                    'Durum kontrol edilemedi. Lütfen tekrar dene.';
+                              });
+                            }
+                          },
+                    child: isChecking
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Durumu Yenile'),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size(120, 40),
+                    ),
+                    onPressed: (isSending || isChecking)
+                        ? null
+                        : () async {
+                            setDialogState(() {
+                              isSending = true;
+                              statusMessage = null;
+                            });
+                            try {
+                              await _authService.sendEmailVerification();
+                              setDialogState(() {
+                                isSending = false;
+                                statusMessage =
+                                    'Doğrulama bağlantısı gönderildi. Spam klasörünü de kontrol et.';
+                              });
+                            } on FirebaseAuthException catch (e) {
+                              setDialogState(() {
+                                isSending = false;
+                                statusMessage = _mapAuthError(
+                                  e,
+                                  'Bağlantı şu an gönderilemedi. Biraz bekleyip tekrar dene.',
+                                );
+                              });
+                            } catch (_) {
+                              setDialogState(() {
+                                isSending = false;
+                                statusMessage =
+                                    'Bağlantı şu an gönderilemedi. Lütfen tekrar dene.';
+                              });
+                            }
+                          },
+                    child: isSending
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Bağlantı Gönder'),
+                  ),
+                ],
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   void _openAccountSettingsSheet(String currentBio) {
@@ -501,7 +685,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   title: const Text('Hesap Ayarları'),
                   subtitle: const Text(
-                    'Kullanıcı adı, e-posta ve şifre işlemlerini yönet',
+                    'E-posta doğrulama, kullanıcı adı, e-posta ve şifre işlemleri',
                   ),
                   onTap: () {
                     Navigator.pop(sheetContext);
@@ -564,6 +748,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _openCredentialsHubSheet() {
     final user = _authService.currentUser;
+    final isVerified = user?.emailVerified ?? false;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -592,6 +778,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 6),
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    isVerified
+                        ? Icons.verified_outlined
+                        : Icons.mark_email_unread_outlined,
+                    color: isVerified ? Colors.green : AppTheme.peachCoral,
+                  ),
+                  title: const Text('E-posta Doğrulama'),
+                  subtitle: Text(
+                    isVerified
+                        ? 'Hesabın doğrulanmış'
+                        : 'Doğrulanmamış • Doğrulamak için dokun',
+                  ),
+                  trailing: isVerified
+                      ? const Icon(Icons.check_circle, color: Colors.green)
+                      : const Icon(
+                          Icons.chevron_right,
+                          color: AppTheme.deepPlum,
+                        ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _openEmailVerificationDialog();
+                  },
+                ),
                 ListTile(
                   dense: true,
                   leading: const Icon(
@@ -663,10 +874,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     TextField(
                       controller: usernameController,
+                      maxLength: 30,
                       autofocus: true,
                       decoration: const InputDecoration(
                         labelText: 'Yeni kullanıcı adı',
                         prefixText: '@',
+                        counterText: '',
                         hintText: 'ornek_kullanici',
                       ),
                     ),
@@ -737,7 +950,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 setDialogState(() {
                                   saving = false;
                                   localError =
-                                      '@$normalized kullanıcı adı zaten alınmış.';
+                                      'Bu kullanıcı adı şu an kullanılamıyor.';
                                 });
                                 return;
                               }
@@ -812,11 +1025,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 );
                               });
                             }
-                          } catch (e) {
+                          } catch (_) {
                             if (dialogInnerContext.mounted) {
                               setDialogState(() {
                                 saving = false;
-                                localError = 'Güncellenemedi: $e';
+                                localError =
+                                    'Kullanıcı adı şu an güncellenemedi. Lütfen tekrar dene.';
                               });
                             }
                           }
@@ -870,10 +1084,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     TextField(
                       controller: emailController,
+                      maxLength: 120,
                       keyboardType: TextInputType.emailAddress,
                       autofocus: true,
                       decoration: const InputDecoration(
                         labelText: 'Yeni e-posta adresi',
+                        counterText: '',
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -906,8 +1122,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   onPressed: saving
                       ? null
                       : () async {
-                          final newEmail = emailController.text.trim();
-                          if (newEmail.isEmpty || !newEmail.contains('@')) {
+                          final newEmail =
+                              emailController.text.trim().toLowerCase();
+                          final emailRegex = RegExp(
+                            r'^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$',
+                          );
+                          if (newEmail.isEmpty ||
+                              !emailRegex.hasMatch(newEmail)) {
                             setDialogState(() {
                               localError = 'Geçerli bir e-posta adresi gir.';
                             });
@@ -947,11 +1168,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 );
                               });
                             }
-                          } catch (e) {
+                          } catch (_) {
                             if (dialogInnerContext.mounted) {
                               setDialogState(() {
                                 saving = false;
-                                localError = 'E-posta güncellenemedi: $e';
+                                localError =
+                                    'E-posta şu an güncellenemedi. Lütfen tekrar dene.';
                               });
                             }
                           }
@@ -1015,7 +1237,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       controller: newPassController,
                       obscureText: true,
                       decoration: const InputDecoration(
-                        labelText: 'Yeni şifre (en az 6 karakter)',
+                        labelText: 'Yeni şifre (en az 8 karakter, harf ve rakam)',
                       ),
                     ),
                     if (localError != null) ...[
@@ -1042,11 +1264,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       : () async {
                           final currentPass = currentPassController.text;
                           final newPass = newPassController.text;
+                          final hasLetter = RegExp(r'[A-Za-z]').hasMatch(newPass);
+                          final hasDigit = RegExp(r'\d').hasMatch(newPass);
 
-                          if (newPass.length < 6) {
+                          if (newPass.length < 8 || !hasLetter || !hasDigit) {
                             setDialogState(() {
                               localError =
-                                  'Yeni şifre en az 6 karakter olmalı.';
+                                  'Yeni şifre en az 8 karakter olmalı ve harf ile rakam içermeli.';
                             });
                             return;
                           }
@@ -1080,11 +1304,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 );
                               });
                             }
-                          } catch (e) {
+                          } catch (_) {
                             if (dialogInnerContext.mounted) {
                               setDialogState(() {
                                 saving = false;
-                                localError = 'Şifre güncellenemedi: $e';
+                                localError =
+                                    'Şifre şu an güncellenemedi. Lütfen tekrar dene.';
                               });
                             }
                           }
@@ -1138,10 +1363,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profil fotoğrafı güncellendi!')),
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Profil fotoğrafı güncellenemedi: $e')),
+        const SnackBar(
+          content: Text('Profil fotoğrafı güncellenemedi. Lütfen tekrar dene.'),
+        ),
       );
     } finally {
       if (mounted) {
@@ -1883,9 +2110,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
         }
         if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text('Gönderiler yüklenemedi: ${snapshot.error}'),
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('Gönderiler şu an yüklenemedi.'),
           );
         }
         final posts = snapshot.data ?? const [];
@@ -1934,9 +2161,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           );
         }
         if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text('İlanlar yüklenemedi: ${snapshot.error}'),
+          return const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('İlanlar şu an yüklenemedi.'),
           );
         }
 
